@@ -1436,6 +1436,10 @@ const ObjCBridge::CachedSel& ObjCBridge::cachedSelector(uint32_t guest_sel) {
         if (pasteboardSend(c.name) != PasteboardSend::Neither) c.more |= CachedSel::kPasteboardSend;
         if (selectorTakesPath(c.name)) c.more |= CachedSel::kTakesPath;
         if (nilTerminatedName(c.name)) c.more |= CachedSel::kNilTerminated;
+        if (is("start") || is("detachNewThreadSelector:toTarget:withObject:") ||
+            is("performSelectorInBackground:withObject:") || is("addOperation:") ||
+            is("addOperations:waitUntilFinished:"))
+            c.more |= CachedSel::kStartsAThread;
     }
     return sel_cache_.emplace(guest_sel, c).first->second;
 }

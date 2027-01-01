@@ -746,7 +746,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     const bool body = own_thread == OwnThreadCall::kBody ||
                       (!answering_own_call && isThreadBody(t->selector));
     const bool waits_it_out = patient || own_thread != OwnThreadCall::kNone;
-    if (body && !b->haveGuestContext()) b->startBehindMain(t->selector);
+    if (body && !b->haveGuestContext()) b->startBehindMain(t->selector, self_obj);
     // A thread's body takes its context before it waits for the turn rather
     // than after, so that the wait is counted as one with an identity of its
     // own. A holder inside a guest mutex lends the turn only to waiters like

@@ -612,10 +612,10 @@ when unused:
   file stream to the stream's own address again -- the locale in the word 28
   bytes into the stream, which is its filebuf's put pointer -- instead of to
   the filebuf basic_ios names.
-- `IOS32_STARTS_BEHIND_MAIN=0` starts the body of a new thread, an NSThread's or one of
-  `pthread_create`, at once beside a main thread at work, also for a guest linked before
-  iPhone OS 4.3, whose devices had one core; `=1` holds it until the main thread stops
-  for something whatever the guest's link date. See `docs/threads.md`.
+- `IOS32_STARTS_BEHIND_MAIN=0` starts the body of a thread the main thread makes, an
+  NSThread's or one of `pthread_create`, at once beside a main thread at work, also for a
+  guest linked before iPhone OS 4.3, whose devices had one core; `=1` holds it until the
+  main thread stops for something whatever the guest's link date. See `docs/threads.md`.
 - `IOS32_OWN_THREAD_MAIN=0` stops the `-main` of a guest's own NSThread or
   NSOperation subclass being a thread's body, and the state a queue reads of
   such an operation waiting for the guest: each then waits a callback's two
@@ -821,9 +821,11 @@ when unused:
   `autoresizesArchivedViewToFullSize` is off (IB's "Resize View From NIB",
   which a nib archives only when it is off, read from the controller's
   archive as it is decoded; a controller made in code has it off), one with
-  a parent, and a popover's content are left alone. The origin stays at the
-  corner. A game that measures `[self view]` in `-awakeFromNib`, to make its
-  framebuffer and choose its layout from it, sees what it saw on a device.
+  a parent, and a popover's content are left alone, and so is a part of a
+  page: a view smaller than the screen both ways whose mask lets neither side
+  follow. The origin stays at the corner. A game that measures `[self view]`
+  in `-awakeFromNib`, to make its framebuffer and choose its layout from it,
+  sees what it saw on a device.
   The log says ".nib's view is ...; set to ..." where it was applied, four
   times at most, and `m32run --archived-view` answers for any size.
 - `IOS32_LOADVIEW_FRAME=0` leaves the view UIKit's own `-loadView` made for

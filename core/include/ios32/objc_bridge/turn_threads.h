@@ -454,8 +454,10 @@
     }
     // The first body of a guest's on a thread NSThread made for it waits here until the
     // main thread stops for something, for a guest of the devices with one core. On the
-    // new thread, holding nothing. See progress_threads.mm.
-    void startBehindMain(const std::string& body);
+    // new thread, holding nothing. Not where another thread of the guest's started it: the
+    // send is noted as it is made, with whose method it is. See progress_threads.mm.
+    void startBehindMain(const std::string& body, const void* whose);
+    void noteAStartByAThread(const void* receiver, const char* sel, const std::vector<uint64_t>& storage);
     MainRests& mainRests() { return main_rests_; }
     // pthread_setschedparam and pthread_getschedparam, by the pthread_t the
     // guest holds. Setting waits for the thread to reach its first wait if

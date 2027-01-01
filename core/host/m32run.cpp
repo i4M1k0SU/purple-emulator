@@ -1259,7 +1259,7 @@ static int run(int argc, char** argv) {
     // wants full-screen layout, "off" one whose
     // autoresizesArchivedViewToFullSize is off, "child" one a container or a
     // popover sizes (see archivedViewBar, which IOS32_ARCHIVED_FRAME=0 answers
-    // no for every view).
+    // no for every view), "pinned" a view whose mask lets neither side follow.
     if (argc >= 3 && !strcmp(argv[1], "--archived-view")) {
         for (int i = 2; i < argc; ++i) {
             double w = 0, h = 0, sdk = 0;
@@ -1269,13 +1269,14 @@ static int run(int argc, char** argv) {
             bool ok = sscanf(argv[i], "%lfx%lf@%ux%u/%lf/%7[a-z]%n", &w, &h, &sw, &sh, &sdk, said,
                              &used) == 6 &&
                       (!strcmp(said, "bar") || !strcmp(said, "nobar"));
-            bool side = false, full = false, resizes = true, child = false;
+            bool side = false, full = false, resizes = true, child = false, pinned = false;
             for (const char* p = argv[i] + used; ok && *p;) {
                 if (*p++ != '/') { ok = false; break; }
                 const char* word_end = strchr(p, '/');
                 const std::string word(p, word_end ? word_end - p : strlen(p));
                 p += word.size();
                 if (word == "side") side = true;
+                else if (word == "pinned") pinned = true;
                 else if (word == "full") full = true;
                 else if (word == "off") resizes = false;
                 else if (word == "child") child = true;
@@ -1286,7 +1287,7 @@ static int run(int argc, char** argv) {
                 continue;
             }
             const double bar = archivedViewBar(resizes, child, !strcmp(said, "bar"), full, sdk);
-            const ArchivedViewSize fit = archivedViewSize(w, h, sw, sh, bar, side);
+            const ArchivedViewSize fit = archivedViewSize(w, h, sw, sh, bar, side, pinned);
             if (fit.changed) printf("%s\t%.0fx%.0f\n", argv[i], fit.width, fit.height);
             else printf("%s\tkept\n", argv[i]);
         }

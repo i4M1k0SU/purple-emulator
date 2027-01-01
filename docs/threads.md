@@ -399,6 +399,22 @@ the other had not made yet, and the game faulted or stayed at its first picture,
 system it was made for cannot have run the two together. There was no device of that
 time to measure on.
 
+Only what the main thread starts waits for it. On one core no other thread runs while the
+main thread works, so none starts another then; and one that a thread did start was
+running on that iPhone 5 before its maker had gone on, whether the maker then worked or
+slept (`tools/devprobe/cases/fw_thread_pair.m`). Here the maker runs beside a main thread at
+work, and what it starts begins at once. Held for the main thread it was late: a game's
+drawing thread starts one for the network where none has said that it runs, looked again a
+frame later, started a second, and now and then one of the two died of what both wrote and
+the game stayed black. A thread of `pthread_create`'s knows who made it. A send that starts
+one -- `-start`, a detached selector, a perform in the background, an operation for a queue
+-- is noted as a thread of the guest's makes it, with the object whose method the body is,
+and the body that comes for that object waits for nothing (`noteAStartByAThread`).
+
+Two that the main thread starts in a row both begin as it stops. On that phone the second
+began as the first slept or had ended, or 10 ms and more into its work. That order is not
+followed: nothing has been seen to need it.
+
 The log says of the first few how long each waited and why it went on.
 `IOS32_STARTS_BEHIND_MAIN=0` turns it off and `=1` turns it on whatever the link
 date; `m32run --startsbehind` drives it.

@@ -34,6 +34,16 @@
 // leave a band of nothing over it. IOS32_ARCHIVED_FRAME=0 leaves the view as
 // its nib made it; see archivedViewBar.
 //
+// One thing of iOS 9's is not followed: it set a part of a page to the whole
+// screen as well, a view smaller than the screen both ways whose mask lets
+// neither side follow. A game built for iOS 3.2 has such a page of 638x328,
+// its controller in the main nib with the flag on, and lays it over a box of
+// that size by its centre alone: made 768x1024 there, the page lies 348 points
+// above the box, and its one way back is outside the box, where no touch
+// reaches it. It shipped so, and its page keeps the nib's size (`pinned` of
+// archivedViewSize). Every view seen to need the frame has a mask that lets
+// both sides follow.
+//
 // What the application frame asks of a controller, here and for a view its
 // -loadView made (fitMadeViewToScreen), through a send its class may not
 // answer: wantsFullScreenLayout, which the SDK has declared deprecated since
@@ -109,8 +119,10 @@ static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {
     const bool on_its_side = surface && sscanf(surface, "%ux%u", &across, &down) == 2 &&
                              across > down && w < h;
     const CGSize have = view.bounds.size;
+    const bool pinned = !(view.autoresizingMask & (UIViewAutoresizingFlexibleWidth |
+                                                   UIViewAutoresizingFlexibleHeight));
     const ArchivedViewSize fit =
-        archivedViewSize(have.width, have.height, w, h, bar, on_its_side);
+        archivedViewSize(have.width, have.height, w, h, bar, on_its_side, pinned);
     if (!fit.changed) return;
     view.frame = CGRectMake(0, 0, fit.width, fit.height);
     static int said = 0;
@@ -2726,9 +2738,18 @@ const char* describeSelectorFamily(const char* selector) {
 
 // See objc_bridge.h, and fitArchivedViewToScreen for what was measured.
 ArchivedViewSize archivedViewSize(double width, double height, unsigned screen_w,
-                                  unsigned screen_h, double bar, bool on_its_side) {
+                                  unsigned screen_h, double bar, bool on_its_side, bool pinned) {
     ArchivedViewSize out{width, height, false};
     if (bar < 0) return out;
+    // A part of a page, sized by its nib. 320 across and as high as a phone's
+    // screen less every bar, or as wide as one on its side, is a phone's whole
+    // page, which an iPad may be given as well, and as wide as the screen is a
+    // page with its bars left out.
+    const double across = std::min(screen_w, screen_h), down = std::max(screen_w, screen_h);
+    const double longer = std::max(width, height);
+    const bool phones = (width == 320 && height >= 480 - 20 - 44 - 49) || width == 480 || width == 568;
+    if (pinned && !phones && std::min(width, height) < across && longer < down && longer != across)
+        return out;
     out.width = screen_w;
     out.height = screen_h;
     double& side = on_its_side ? out.width : out.height;

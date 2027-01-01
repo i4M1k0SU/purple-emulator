@@ -2059,6 +2059,20 @@ def check_a_nibs_view_is_set_to_the_screen_the_guest_is_told() -> None:
           ask(["320x460@320x568/6.1/bar", "320x460@320x568/6.1/bar/side", "320x460@320x568/6.1/bar/side/full",
                "320x460@320x568/7.0/bar/side", "320x460@320x480/3.1/bar", "768x1004@768x1024/4.3/bar"]),
           ["320x548", "300x568", "320x568", "320x568", "kept", "kept"])
+    # Not the iPhone 5's answer, which is the whole screen for these too: see
+    # fitArchivedViewToScreen for the game that was shut in by it.
+    check("a part of a page that lets neither side follow keeps the nib's size, either way up",
+          ask(["638x328@768x1024/4.3/nobar/pinned", "328x638@768x1024/4.3/bar/pinned",
+               "400x100@320x480/3.1/nobar/side/pinned", "900x300@1024x768/8.0/nobar/pinned",
+               "320x200@768x1024/4.3/nobar/pinned", "300x460@768x1024/4.3/nobar/pinned"]), ["kept"] * 6)
+    check("...where both sides may follow it is the screen's, and so is a whole page that is fixed, a phone's on an iPad too",
+          (ask(["638x328@768x1024/4.3/nobar"]),
+           ask([f"{n}@320x568/6.1/nobar/side/pinned" for n in nibs]),
+           ask([f"{n}@768x1024/4.3/nobar/pinned" for n in ("320x460", "320x367", "480x300", "568x320")]),
+           ask(["340x519@320x480/3.1/nobar/pinned", "700x1024@768x1024/4.3/nobar/pinned",
+                "768x300@768x1024/4.3/nobar/pinned", "768x700@768x1024/4.3/nobar/pinned",
+                "900x800@768x1024/4.3/nobar/pinned"])),
+          (["768x1024"], ["320x568"] * 4, ["768x1024"] * 4, ["320x480"] + ["768x1024"] * 4))
     check("a word that is none is no question",
           ask(["320x460@320x568", "320x460@320x568/6.1", "320x460@320x568/6.1/full", "320x460@320x568/6.1/bar/up"]),
           ["?"] * 4)
@@ -2100,9 +2114,11 @@ def check_a_nibs_view_asks_the_bar_the_flag_and_the_container() -> None:
            "vc.parentViewController != nil" in container
            and "vc.modalPresentationStyle == UIModalPresentationPopover" in container,
            "b->guestShowsTheStatusBarNow()" in fit,
-           "archivedViewSize(have.width, have.height, w, h, bar, on_its_side);" in fit,
-           "across > down && w < h;" in fit),
-          (True, True, True, True, True, True))
+           "archivedViewSize(have.width, have.height, w, h, bar, on_its_side, pinned);" in fit,
+           "across > down && w < h;" in fit,
+           "const bool pinned = !(view.autoresizingMask & (UIViewAutoresizingFlexibleWidth | "
+           "UIViewAutoresizingFlexibleHeight));" in " ".join(fit.split())),
+          (True, True, True, True, True, True, True))
     asked, sent = "if (archivedViewBar(resizes, in_container, false, false, sdk) < 0) return;", "controllerSays("
     check("...and a controller UIKit did not fit is asked nothing",
           asked in fit and sent in fit and fit.index(asked) < fit.index(sent), True)
@@ -4456,7 +4472,7 @@ def check_a_guest_bool_is_a_bool_to_its_caller() -> None:
     check("the stand-ins' delegate questions read it too",
           (enc.count("((ios32::GuestBOOL (*)(id, SEL, id, id, NSInteger))objc_msgSend)("),
            enc.count("((ios32::GuestBOOL (*)(id, SEL, id, NSInteger))objc_msgSend)("),
-           enc.count("((ios32::GuestBOOL (*)(id, SEL, id))objc_msgSend)(")), (3, 1, 1))
+           enc.count("((ios32::GuestBOOL (*)(id, SEL, id))objc_msgSend)(")), (3, 1, 2))
     check("no question put to a delegate by hand reads a bool",
           re.findall(r"\(\(BOOL \(\*\)\([^)]*\)\)objc_msgSend\)\(\s*(?:_delegate|d|vc)\b", enc + rot),
           [])

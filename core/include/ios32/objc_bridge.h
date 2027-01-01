@@ -872,16 +872,18 @@ bool selectorTakesPath(const char* selector);
 // points of status bar, whatever size and autoresizing mask the nib gave the
 // view. The bar comes off the height, or off the width with `on_its_side`: an
 // upright screen told to a guest that runs the long side across. A negative
-// `bar` (archivedViewBar's "no") keeps the nib's size. `changed` says whether
-// the answer differs from the size asked about. See fitArchivedViewToScreen
-// and m32run --archived-view.
+// `bar` (archivedViewBar's "no") keeps the nib's size, and so does a part of a
+// page: a view whose mask lets neither side follow (`pinned`) and that is
+// smaller than the screen both ways, whichever way up, and neither as wide as
+// it nor a phone's whole page. `changed` says whether the answer differs from
+// the size asked about. See fitArchivedViewToScreen and m32run --archived-view.
 struct ArchivedViewSize {
     double width;
     double height;
     bool changed;
 };
 ArchivedViewSize archivedViewSize(double width, double height, unsigned screen_w,
-                                  unsigned screen_h, double bar, bool on_its_side);
+                                  unsigned screen_h, double bar, bool on_its_side, bool pinned);
 // Whether a controller's archived view is set to the application frame as the
 // era's UIKit set it on loading it, and how many points of status bar that
 // frame lacks: -1 for "left as it is", otherwise 0 or 20. `resizes` is the
