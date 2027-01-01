@@ -2514,6 +2514,12 @@ enum GuestTransition {
         return out
     }
 
+    /// Whether `view` was in its window before it was its controller's: see
+    /// ObjCBridge::aControllerIsGivenAView, which marks it.
+    private static func wasInBeforeItsController(_ view: UIView) -> Bool {
+        view.layer.value(forKey: "ios32InBeforeItsController") != nil
+    }
+
     /// Gives the guest's window the view controller it never handed over.
     ///
     /// An app of this era ends its delegate with `[window addSubview:
@@ -2576,6 +2582,10 @@ enum GuestTransition {
                     // Nor one its window left upright: see left_upright.mm.
                     guard sub.layer.value(forKey: "ios32LeftUpright") == nil else { continue }
                     guard let vc = sub.next as? UIViewController else { continue }
+                    // Nor one that was there before it was its controller's: the
+                    // window of its day never heard of that one. See
+                    // ObjCBridge::aControllerIsGivenAView.
+                    guard !wasInBeforeItsController(sub) else { continue }
                     // Nor that of a controller the guest has let go of, which is
                     // on its way out. See ObjCBridge::sweepRootsLetGo.
                     guard !Ios32Runtime.guestHasLetGo(of: vc) else { continue }
@@ -5498,7 +5508,9 @@ enum GuestTransition {
         // As long as it is there: the view of a root the launcher gave the window may
         // have gone, and the next controller's is the one that is turned.
         let roots = w.rootViewController?.viewIfLoaded.flatMap { $0.isDescendant(of: w) ? $0 : nil }
-        let root = roots ?? asTheyCame(w.subviews).first { ($0.next as? UIViewController)?.view === $0 }
+        let root = roots ?? asTheyCame(w.subviews).first {
+            ($0.next as? UIViewController)?.view === $0 && !wasInBeforeItsController($0)
+        }
         return w.subviews.filter { v in
             guard v.transform.isIdentity else { return false }
             if let root, root.isDescendant(of: v) { return false }

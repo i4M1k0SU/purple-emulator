@@ -1589,7 +1589,8 @@ def check_landscape_only_apps() -> None:
     # adoption turned the whole app on its side.
     check("...never the root view, nor whatever UIKit wrapped it in",
           "if let root, root.isDescendant(of: v) { return false }" in src
-          and "?? asTheyCame(w.subviews).first { ($0.next as? UIViewController)?.view === $0 }"
+          and "?? asTheyCame(w.subviews).first {\n"
+              "            ($0.next as? UIViewController)?.view === $0 && !wasInBeforeItsController($0)\n"
           in src, True)
     # Only a transpose, and only a subview that filled the window it was in.
     check("...only a transpose, and only what filled the window",
@@ -6861,6 +6862,7 @@ def check_only_a_window_laid_across_turns_what_it_kept() -> None:
     print("\nonly a window laid across turns what it kept")
     chrome = read_source("ios32/GuestChrome.swift")
     cut = (_swift_member(chrome, "    private static func furnitureToTurn(") + "\n"
+           + _swift_member(chrome, "    private static func wasInBeforeItsController(") + "\n"
            + _swift_member(chrome, "    private static func asTheyCame(") + "\n"
            + _swift_member(chrome, "    nonisolated private static func nearly("))
     sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()

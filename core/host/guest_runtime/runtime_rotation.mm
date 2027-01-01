@@ -737,6 +737,7 @@ static char kAutorotatesAnswer;
         return v && *v == '0';
     }();
     if (off) return YES;
+    if (ios32::itsWindowNeverHeardOf((__bridge const void*)controller)) return NO;
     const bool root = window.rootViewController == controller;
     const bool adopted = root && ios32::isARootTheLauncherAdopted(
                                      (__bridge const void*)window,

@@ -1257,7 +1257,8 @@ bool mainNibIsAWindowNobodyTurned(NSArray* top) {
     const double sdk = guestLinkedSdkTold();
     auto couldTurn = [sdk](id obj) {
         return [obj isKindOfClass:UIViewController.class] &&
-               !aControllerUIKitNeverTurned([obj class] == [UIViewController class], sdk);
+               !aControllerUIKitNeverTurned([obj class] == [UIViewController class], sdk) &&
+               !itsWindowNeverHeardOf((const void*)obj);
     };
     UIWindow* window = nil;
     for (id obj in top) {
@@ -1732,6 +1733,10 @@ void ObjCBridge::loadVisibleChildOnArrival(void* receiver, const char* sel_name,
 #endif
 }
 
+#if TARGET_OS_IPHONE
+static void itMayBeHeardOf(UIView* view);  // controller_orientation.mm
+#endif
+
 // A controller's view put into a window, and the launcher told of it before
 // the guest goes on.
 //
@@ -1784,6 +1789,11 @@ void ObjCBridge::noteAControllerViewInItsWindow(void* receiver, const char* sel_
             if ([owner isKindOfClass:controller_class]) controller = owner;
         }
         if (!controller) return;
+        // One given to the window as its root is put in by UIKit.
+        if (as_root)
+            itMayBeHeardOf(((UIViewController*)controller).viewIfLoaded);
+        else if (itsWindowNeverHeardOf((const void*)controller))
+            return;
         if (!as_root && guestLinkedSdkTold() < 6.0) {
             uint64_t& came = controller_came_[(const void*)controller];
             if (!came) came = ++controllers_came_;
@@ -3308,6 +3318,8 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
     // device on which it is the only one, and twice as large a view showed the
     // game a quarter of its page, on its side.
     if (itsViewIsAnothers((UIViewController*)vc)) return;
+    // Nor one whose view was in its window before it: see aControllerIsGivenAView.
+    if (itsWindowNeverHeardOf((const void*)vc)) return;
     rotation_told_.insert((const void*)receiver);
 
     tellDelegateWhichWayUp();

@@ -2878,6 +2878,8 @@ _NIB_NOBODY_TURNED_DRIVER = r"""
 // bundle; each case below sets it.
 static double g_sdk = 4.0;
 static double guestLinkedSdkTold() { return g_sdk; }
+static id g_never_heard_of = nil;
+static bool itsWindowNeverHeardOf(const void* c) { return c == (const void*)g_never_heard_of; }
 
 //@@NEVER@@
 
@@ -2962,6 +2964,9 @@ int main() {
         c4.view = glView();
         [w4 addSubview:c4.view];
         ask("a GL view of a controller of the guest's straight in the window", 4.0, @[ w4 ]);
+        g_never_heard_of = c4;
+        ask("...which lay there before it was that one's", 4.0, @[ w4, c4 ]);
+        g_never_heard_of = nil;
         // A framework class that is not UIViewController itself.
         NibWindow* w5 = aWindow();
         UIViewController* inside = [[UIViewController alloc] init];
@@ -3095,6 +3100,7 @@ def check_a_plain_controller_turned_nothing_before_ios_6() -> None:
               f"a root of the guest's class whose view is the GL view, SDK 4: {left}",
               f"a controller of the guest's beside a plain root, SDK 4: {left}",
               f"a GL view of a controller of the guest's straight in the window, SDK 4: {left}",
+              f"...which lay there before it was that one's, SDK 4: {turns}",
               f"a navigation controller of UIKit's as the root, SDK 4: {left}",
               f"a plain root with no GL view, SDK 4: {left}",
               f"with IOS32_PLAIN_CONTROLLER_UPRIGHT=0, a plain root whose view is the GL view, SDK 4: {left}",

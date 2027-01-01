@@ -955,6 +955,13 @@ bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bo
 // and m32run --never-turned.
 bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk);
 
+// Whether UIKit of before iOS 6 knew nothing of `controller`, a UIViewController, in the
+// window its view lies in: the view was there before it was the controller's, and has not
+// been out since. Such a controller is asked nothing, told nothing and turned by nothing,
+// as if it were not there. IOS32_VIEW_IN_BEFORE=0 treats it as any other. Main thread only.
+// See ObjCBridge::aControllerIsGivenAView.
+bool itsWindowNeverHeardOf(const void* controller);
+
 // Whether the view of a controller that comes after the one UIKit turned the
 // app's interface by was left upright, in the upright window of an app that is
 // in landscape: `linked_sdk` the SDK the guest was built against,

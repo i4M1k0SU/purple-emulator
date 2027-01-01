@@ -735,6 +735,9 @@ public:
     // first as they lie; nil where no view in it is a controller's.
     void* firstControllerIn(void* window) const;
     void aViewIsTakenOut(void* view);
+    // `controller` has just been given `view`, which may lie in a window already and may
+    // have been another controller's until now: see itsWindowNeverHeardOf. Main thread only.
+    void aControllerIsGivenAView(void* controller, void* view, bool anothers);
     // Whether the guest listens to the device's turns: it has begun the
     // device's orientation notifications and not ended them all, or it
     // observes UIDeviceOrientationDidChangeNotification.

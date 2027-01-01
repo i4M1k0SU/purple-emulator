@@ -2436,6 +2436,37 @@ another's is told nothing (`itsViewIsAnothers`).
 
 A view given to the second when it is in the window already was turned for the
 first, and the second hears nothing of that turn (`aLaterControllerHasItsView`).
+On the iPhone 5 the first was asked and told of every later turn of the device as
+well, the view turned with it, and the second of none (`fw.asked.passed`); here it is
+the second that is, and the view is turned the same.
+
+## A controller whose view was in the window first
+
+An app can put a view into its window and make it a controller's after that: in
+the controller's own `-loadView`, with `-setView:`, or in its main nib, where the
+outlet is set when the view lies in the nib's window already. An iPhone 5 learns of a
+controller as a view of a controller's goes into a window, and at no other time
+(`fw.asked.own`, `.early`, `.given` and `.nib`, `tools/devprobe/cases/fw_asked_last.m`,
+in a bundle linked against 4.3). Such a controller heard nothing at all: no
+`-viewWillAppear:`, no question about the orientation, at the launch or at any turn of
+the device after it, and the window and the bar stayed upright. Put in once more, as its
+controller's or from further down in the window, it was no different (`.own`, `.moved`);
+taken out and put in again it was an ordinary one from there on (`.back`).
+
+Here it was asked about every orientation as the app was launched, and turned with the
+device. A game whose `-loadView` puts its GL view into the window draws its world for the
+last orientation it was asked about, and was upside down.
+
+So a view that is in a window as it becomes a controller's is marked
+(`aControllerIsGivenAView`, from the replaced `-setView:`), until it is taken out or its
+controller is made the window's root, and a controller with such a view is passed over
+by all that looks for the controller of a window (`itsWindowNeverHeardOf`): it is asked
+nothing and turned by nothing, and the launcher makes no root of it. This is for an app
+linked before iOS 6. `IOS32_VIEW_IN_BEFORE=0` treats it as any other.
+
+One small thing is not followed: asked what its `interfaceOrientation` is, such a
+controller answers the landscape it accepts first, and on the iPhone 5 the one the
+device was held in.
 
 ## A controller inside another's view
 

@@ -1003,6 +1003,10 @@ when unused:
   `--launch-turn`, `--accel-half-turn`, `--told-after-turns` and
   `--turn-screen` answer the core's halves. See docs/uikit.md ("A device
   turned after the launch").
+- `IOS32_VIEW_IN_BEFORE=0` treats a controller whose view lay in its window before it
+  was that controller's as any other: it is asked about the orientation and turned. See
+  "A controller whose view was in the window first" in [uikit.md](uikit.md). The log
+  names the first three of them, "the ... that is now a ...'s view was in its window before".
 - `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` counts a plain `UIViewController` --
   the framework's class itself, no subclass of the guest's -- as a
   controller UIKit may have turned, as before. Otherwise, in a guest built
