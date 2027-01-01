@@ -4920,6 +4920,21 @@ int asked_put_over(void) {
     munmap(b, 32 * PAGE);
     return ends(fd, all);
 }
+// A part given back before memory of its own is put over the rest: the room of both is used again.
+int asked_used_again(void) {
+    enum { ROUNDS_OF_IT = 300 };
+    int fd = made(4);
+    byte *low = 0, *high = 0;
+    for (int i = 0; i < ROUNDS_OF_IT; i++) {
+        byte *a = mapped(fd, 4, R | W, 0);
+        munmap(a + PAGE, 2 * PAGE);
+        mmap(a + 3 * PAGE, PAGE, R | W, PRIVATE | ANON | FIXED, -1, 0);
+        munmap(a, PAGE), munmap(a + 3 * PAGE, PAGE);
+        if (!low || a < low) low = a;
+        if (a > high) high = a;
+    }
+    return ends(fd, high - low < ROUNDS_OF_IT * PAGE);
+}
 // What one thread writes and then names, as a database does, read by another that goes by the name.
 enum { SLOTS = 64, ROUNDS = 20000 };
 static int shared_fd;
@@ -4958,7 +4973,8 @@ int asked_by_another_thread(void) {
 #ifndef __arm__
 #define SAY(name) printf(#name " %d\n", asked_##name())
 int main(void) {
-    SAY(one_memory), SAY(grown), SAY(to_write), SAY(from_a_page_on), SAY(in_parts), SAY(put_over), SAY(by_another_thread);
+    SAY(one_memory), SAY(grown), SAY(to_write), SAY(from_a_page_on), SAY(in_parts), SAY(put_over), SAY(used_again);
+    SAY(by_another_thread);
 }
 #endif
 """
