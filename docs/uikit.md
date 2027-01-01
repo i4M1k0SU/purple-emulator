@@ -3179,6 +3179,13 @@ One answer is not iOS 9's. An app linked before iOS 5 knew bars that drew their 
 themselves, below every view in them, and put its picture at the very back. iOS 9 has that
 under the ground for such an app too, where nobody sees it; here it is seen.
 
+Another is about the words of a segmented control. UIKit puts the segments in their places in
+the control's `-layoutSubviews` and each word in the middle of its segment in the segment's own,
+which comes after; `tools/devprobe/cases/fw_segment_words.m` read that on iOS 9 as it is today.
+An app of 2010 hides the words and puts labels of its own where they are, in between the two,
+and had them half a segment too far to the left. For an app linked before iOS 7 the words are in
+the middle as the control's own layout returns (`installTheErasSegments`).
+
 What differs besides: a view put between two items is told there and drawn under both, as
 UIKit's items are in one view; the ground is told as a plain image view and the items by
 today's names; the arrow of a bar's back button, the line over a toolbar and the space

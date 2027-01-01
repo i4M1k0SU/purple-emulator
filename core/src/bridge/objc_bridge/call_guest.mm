@@ -1764,6 +1764,30 @@ static void installTheErasDots(void) {
     }));
 }
 
+// The words of a segmented control stand in the middle of their segments as UIKit's own
+// -layoutSubviews of it returns, for an app of before iOS 7. Today's lays the segments out there
+// and the word of each in that segment's own layout, which comes later: a control that puts labels
+// of its own over the words, and reads in between where they are, had each half a segment too far
+// to the left. iOS 9 is no better (tools/devprobe's fw_segment_words), and is not followed in it:
+// the app was drawn on a phone where its labels were where the words had been.
+static void installTheErasSegments(void) {
+    Class const segments = [UISegmentedControl class];
+    SEL const lay = @selector(layoutSubviews);
+    IMP const lays = uikitsOwn(segments, lay);
+    putInPlace(segments, lay, imp_implementationWithBlock(^(UISegmentedControl* self) {
+        ((void (*)(id, SEL))lays)(self, lay);
+        if (!(guestLinkedSdkTold() < 7.0) || !ofTheClassOrTheGuests(self, [UISegmentedControl class]) ||
+            !madeForTheGuest(self))
+            return;
+        // A segment that is next in the pass this one belongs to waits for no layout any more,
+        // and has had none.
+        for (UIView* one in ios32PartsOfSegments(self)) {
+            [one setNeedsLayout];
+            [one layoutIfNeeded];
+        }
+    }));
+}
+
 static void installTheErasButtons(void);
 static void installTheErasTextSizes(void);
 static void installWhatAToolbarHolds(void);
@@ -1806,6 +1830,7 @@ static void installEraUIKitDefaults(void) {
         installTheSearchBarsParts();
         for (Class bar : {[UINavigationBar class], [UIToolbar class], [UITabBar class]}) installTheBarsParts(bar);
         installTheErasDots();
+        installTheErasSegments();
         installTheErasButtons();
         installTheErasTextSizes();
 

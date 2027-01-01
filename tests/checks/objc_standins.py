@@ -5630,6 +5630,9 @@ _CONTROL_PARTS_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_w
 #include <initializer_list>
 #include <optional>
 static double g_sdk = 4.3;
+static char g_read[200];
+static int g_asks_again = 0, g_deep = 0, g_deepest = 0;
+static bool g_first_only = false, g_taken = false, g_passed_by = false;
 static double guestLinkedSdkTold() { return g_sdk; }
 //@@STANDIN@@
 namespace ios32 {
@@ -5735,11 +5738,37 @@ static const char* colours(UIPageControl* control) {
     }
     return [all componentsJoinedByString:@" "].UTF8String;
 }
+// A pass as iOS 16's can be: as the control's own layout returns, its segments wait for none any
+// more and have had none.
+static void segmentsAreTakenByThePass(void) {
+    Method const control = class_getInstanceMethod(UISegmentedControl.class, @selector(layoutSubviews));
+    void (*const lays)(id, SEL) = (void (*)(id, SEL))method_getImplementation(control);
+    method_setImplementation(control, imp_implementationWithBlock(^(UISegmentedControl* self) {
+        lays(self, @selector(layoutSubviews));
+        if (!g_taken) return;
+        for (UIView* one in ios32PartsOfSegments(self)) {
+            static dispatch_once_t once;
+            dispatch_once(&once, ^{
+                Class const segment = object_getClass(one);
+                Method const its = class_getInstanceMethod(segment, @selector(layoutSubviews));
+                void (*const was)(id, SEL) = (void (*)(id, SEL))method_getImplementation(its);
+                class_replaceMethod(segment, @selector(layoutSubviews), imp_implementationWithBlock(^(UIView* v) {
+                    if (!g_passed_by) was(v, @selector(layoutSubviews));
+                }), method_getTypeEncoding(its));
+            });
+            g_passed_by = true;
+            [one layoutIfNeeded];
+            g_passed_by = false;
+        }
+    }));
+}
 static void run() {
     installTheBarsParts(UINavigationBar.class);
     installTheBarsParts(UIToolbar.class);
     installTheBarsParts(UITabBar.class);
     installTheErasDots();
+    segmentsAreTakenByThePass();
+    installTheErasSegments();
     UINavigationBar* bar = made();
     printf("a bar: %s | %s\n", told(bar), drawn(bar));
     printf("its ground is an image view with nothing in it: %d\n",
@@ -5860,6 +5889,29 @@ static void run() {
     Ios32PutsIntoAControl(segments, mine);
     [segments addSubview:mine];
     printf("...with an app's view: %s\n", told(segments));
+    for (NSNumber* sdk in @[ @4.3, @7.0 ]) {
+        g_sdk = sdk.doubleValue;
+        UISegmentedControl* const reads = [[NSClassFromString(@"Reads") alloc] initWithItems:@[ @"One", @"Two", @"Three" ]];
+        reads.frame = CGRectMake(0, 0, 300, 30);
+        [page() addSubview:reads];
+        [reads.superview layoutIfNeeded];
+        printf("the words of %g as it is laid out: %s\n", g_sdk, g_read);
+        UISegmentedControl* const taken = [[NSClassFromString(@"Reads") alloc] initWithItems:@[ @"One", @"Two", @"Three" ]];
+        taken.frame = CGRectMake(0, 0, 300, 30);
+        [page() addSubview:taken];
+        g_read[0] = 0;
+        g_taken = g_first_only = true;
+        [taken.superview layoutIfNeeded];
+        g_taken = g_first_only = false;
+        printf("...of %g, its segments taken by the pass: %s\n", g_sdk, g_read);
+        if (g_sdk > 5) continue;
+        g_asks_again = 30;
+        g_deepest = 0;
+        [reads setNeedsLayout];
+        [reads layoutIfNeeded];
+        printf("...that asks for another as it begins: %s\n", g_deepest < 3 ? "one in the other" : "each in the last");
+    }
+    g_sdk = 4.3;
     UIProgressView* const far = [[UIProgressView alloc] initWithFrame:CGRectMake(0, 0, 200, 9)];
     [page() addSubview:far];
     [far.superview layoutIfNeeded];
@@ -5929,6 +5981,27 @@ static void run() {
     }
 }
 }  // namespace ios32
+// A segmented control that reads where its words are as it is laid out.
+@interface Reads : UISegmentedControl
+@end
+@implementation Reads
+- (void)layoutSubviews {
+    g_deepest = std::max(g_deepest, ++g_deep);
+    if (g_asks_again-- > 0) [self setNeedsLayout];
+    [super layoutSubviews];
+    --g_deep;
+    if (g_first_only && g_read[0]) return;
+    g_read[0] = 0;
+    for (UIView* one in ios32::ios32PartsOfSegments(self))
+        for (UIView* word in one.subviews)
+            if ([word isKindOfClass:UILabel.class])
+                snprintf(g_read + strlen(g_read), sizeof g_read - strlen(g_read), "%s%s", g_read[0] ? ", " : "",
+                         fabs(CGRectGetMidX(word.frame) - one.bounds.size.width / 2) < 1 &&
+                                 fabs(CGRectGetMidY(word.frame) - one.bounds.size.height / 2) < 2
+                             ? "in the middle"
+                             : "elsewhere");
+}
+@end
 @interface Wheels : NSObject <UIPickerViewDataSource, UIPickerViewDelegate>
 @end
 @implementation Wheels
@@ -5959,7 +6032,8 @@ def check_what_controls_are_made_of() -> None:
     print("\nwhat controls are made of")
     calls = read_source("core/src/bridge/objc_bridge/call_guest.mm")
     hooks = "".join(calls[at:calls.index("\n}\n", at) + 3] for at in (
-        calls.index("static void installTheBarsParts(Class bar) {"), calls.index("static void installTheErasDots(void) {")))
+        calls.index("static void installTheBarsParts(Class bar) {"), calls.index("static void installTheErasDots(void) {"),
+        calls.index("static void installTheErasSegments(void) {")))
     handles = read_source("core/src/bridge/objc_bridge/handles.mm")
     private = handles[handles.index("static bool uikitPrivateView("):handles.index("static const char* nativeClassName(")]
     small = read_source("core/src/bridge/objc_bridge/standins_small_views.mm")
@@ -6012,6 +6086,14 @@ def check_what_controls_are_made_of() -> None:
     check("a segmented control is its segments, from the last to the first, and what an app added",
           (said.get("segments"), said.get("...with an app's view", "").split(", ")[-1]),
           ("3 of them, from the last 1, the chosen one last 1, whose 1", "mine"))
+    check("...whose words are in their middle as the control's own layout returns, for an app of before iOS 7",
+          [said.get(f"the words of {sdk} as it is laid out") for sdk in ("4.3", "7")],
+          [", ".join(["in the middle"] * 3), ", ".join(["elsewhere"] * 3)])
+    check("...and where the pass had taken the segments already, without a layout",
+          [said.get(f"...of {sdk}, its segments taken by the pass") for sdk in ("4.3", "7")],
+          [", ".join(["in the middle"] * 3), ", ".join(["elsewhere"] * 3)])
+    check("...of a control that asks for its next layout as it begins one, too, and no deeper",
+          said.get("...that asks for another as it begins"), "one in the other")
     check("a progress view is two pictures", said.get("a progress view"), "picture, picture")
     check("a picker of before iOS 7 is a ground, three views a wheel and a frame, and more with a mark",
           [said.get(f"wheels of 4.3{marked}") for marked in ("", ", marked")],
@@ -6045,7 +6127,7 @@ def check_what_controls_are_made_of() -> None:
           [True] * 4)
     check("...and the hooks are put into the three bars and the page control as the era's others are",
           ("for (Class bar : {[UINavigationBar class], [UIToolbar class], [UITabBar class]}) installTheBarsParts(bar);" in calls,
-           "        installTheErasDots();\n" in calls), (True, True))
+           "        installTheErasDots();\n        installTheErasSegments();\n" in calls), (True, True))
 
 
 # A class of the system's, the framework it is in, and the class of ours a guest has for it.
@@ -9912,7 +9994,8 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
         # What these ask is on the bridge's other side; they are run by themselves (_BARS_PAGE_DRIVER,
         # _SEARCH_SCREEN_DRIVER, _SEARCH_BAR_PARTS_DRIVER, _CONTROL_PARTS_DRIVER).
         for alone in ("installThePlaceOfABarsPage(void)", "installTheWatchOnTheSafeArea(void)", "installTheSearchBarsDelegate(void)",
-                      "installTheSearchBarsParts(void)", "installTheBarsParts(Class bar)", "installTheErasDots(void)"):
+                      "installTheSearchBarsParts(void)", "installTheBarsParts(Class bar)", "installTheErasDots(void)",
+                      "installTheErasSegments(void)"):
             section = section.replace(cut(f"static void {alone} {{"), f"static void {alone.replace(' bar)', ')')} {{}}\n")
         parts = read_source("core/src/bridge/objc_bridge/control_parts.mm")
         section = (cut("static char kIos32SlotInABar,", "\n") + cut("static NSNumber* ios32SlotOf(UIView* v) {", "}\n") +
