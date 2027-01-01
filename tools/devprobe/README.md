@@ -813,6 +813,12 @@ device says before a run; a case under fixed conditions reads none of it.
   (`fw.same.*`), for strings of fifty origins; and of which kind, to be written to or
   not, what each initialiser with a list or a format makes, asked of a class and of
   its mutable twin (`fw.kind.*`; docs/bridge.md, "The kind an initialiser makes").
+- `cases/fw_string_before.m` (device), `fw.before.*`: what a string answers for the
+  character at -1, by how it was made, and for a range that begins there, by each send
+  that takes one and by CoreFoundation's own two functions; and what a deletion, an
+  insertion, a list and a data do with such a place. The one that ends the phone's
+  process is a case of its own (docs/bridge.md, "A place before a string's first
+  character").
 - `cases/fw_asked_last.m` (device), `fw.asked.*`: what a controller that takes the
   landscapes alone is asked and told about the orientation, in order, and how its view,
   the view beside it and the window lie, once the launch is over and after each turn of

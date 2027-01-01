@@ -88,6 +88,87 @@ bool ios32LetsAThreadRunOn(id receiver, SEL sel, NSException* raised) {
     return true;
 }
 
+// What CoreFoundation of the guest's day read before a string's first character: whatever
+// was there. A constant of an image's has the image's own bytes before it; a string of
+// 8-bit characters made at run time, mutable or not, has its length in a byte, nought where
+// it is past 255; one of 16-bit ones the high half of its length, which is nought. A byte is
+// a character of the system's 8-bit encoding, MacRoman. Further back lie the object's own
+// words or the heap's, which nothing can have counted on, and those are nought here.
+uint16_t ObjCBridge::unitBeforeTheFirst(const void* string, int64_t place) const {
+    NSString* const s = (NSString*)string;
+    uint8_t byte = 0;
+    const uint32_t literal = existingHandleFor(string);
+    if (literal && isImageLiteral(literal)) {
+        const bool wide = memory_.read<uint32_t>(literal + 4) & 0x10;
+        const int64_t at = int64_t{memory_.read<uint32_t>(literal + 8)} + place * (wide ? 2 : 1);
+        if (at < 0 || !memory_.isMapped(static_cast<uint32_t>(at))) return 0;
+        if (wide) return memory_.read<uint16_t>(static_cast<uint32_t>(at));
+        byte = memory_.read<uint8_t>(static_cast<uint32_t>(at));
+    } else if (place == -1) {
+        const NSUInteger length = s.length;
+        if (length <= 255 && [s canBeConvertedToEncoding:NSASCIIStringEncoding])
+            byte = static_cast<uint8_t>(length);
+    }
+    if (byte < 0x80) return byte;
+    NSString* const one = [[NSString alloc] initWithBytes:&byte length:1 encoding:NSMacOSRomanStringEncoding];
+    const unichar unit = one.length ? [one characterAtIndex:0] : 0;
+    [one release];
+    return unit;
+}
+
+// Foundation's refusal of a place before a string's first character, which the guest's did
+// not make of three sends. A place is an NSUInteger and -1 the largest there is, but
+// -characterAtIndex: compared it with the length as the signed number CFIndex is, and
+// -getCharacters:range: and -substringWithRange: compared the range's end, which for a range
+// of one from -1 is nought -- as a signed number the first and an unsigned one the second, so
+// that a range that ends before the first character is refused by -substringWithRange: alone.
+// Every other send refused such a place then as today, and goes on raising. More than a page
+// back is no place any string answered for. What was raised is not asked its name, which
+// was NSRangeException's and is NSInvalidArgumentException's today: for a place before the
+// first there is nothing else the three refuse.
+bool ObjCBridge::answeredBeforeTheFirst(void* receiver, void* sel,
+                                        const std::function<void(size_t, void*)>& argument,
+                                        uint64_t* answer) {
+    const SEL asked = (SEL)sel;
+    const bool one = asked == @selector(characterAtIndex:);
+    const bool get = asked == @selector(getCharacters:range:);
+    const bool part = asked == @selector(substringWithRange:);
+    if (!one && !get && !part) return false;
+    const void* const of = (const void*)object_getClass((id)receiver);
+    if (!classDescendsFrom(of, [NSString class]) || isSynthesisedClass(of)) return false;
+    NSString* const me = (NSString*)receiver;
+    NSRange range = NSMakeRange(0, 1);
+    argument(get ? 3 : 2, one ? (void*)&range.location : (void*)&range);
+    const int32_t from = static_cast<int32_t>(range.location), count = static_cast<int32_t>(range.length);
+    const int64_t length = static_cast<int64_t>(me.length), end = int64_t{from} + count;
+    if (from >= 0 || from < -4096 || count < 0 || end > length || (part && end < 0)) return false;
+
+    std::vector<unichar> units(static_cast<size_t>(count));
+    const int64_t before = std::min<int64_t>(count, -int64_t{from});
+    for (int64_t i = 0; i < before; ++i) units[i] = unitBeforeTheFirst(receiver, from + i);
+    if (end > 0) [me getCharacters:units.data() + before range:NSMakeRange(0, static_cast<NSUInteger>(end))];
+    if (one) {
+        *answer = units[0];
+    } else if (part) {
+        *answer = reinterpret_cast<uint64_t>([NSString stringWithCharacters:units.data() length:units.size()]);
+    } else if (count) {
+        uint8_t* into = nullptr;
+        argument(2, &into);
+        const int64_t at = into - memory_.host(0);
+        const uint64_t bytes = units.size() * sizeof(unichar);
+        if (at <= 0 || at > UINT32_MAX || !memory_.isWritable(static_cast<uint32_t>(at)) ||
+            static_cast<uint64_t>(at) + bytes > memory_.regionEnd(static_cast<uint32_t>(at)))
+            return false;
+        memory_.writeBytes(static_cast<uint32_t>(at), units.data(), static_cast<uint32_t>(bytes));
+    }
+    static std::atomic<int> said{0};
+    if (said.fetch_add(1) < 4)
+        NSLog(@"ios32: -%s asked for %d character(s) at %d of a string of %lld; answered as "
+              @"CF did, with what lay before the first",
+              sel_getName(asked), count, from, (long long)length);
+    return true;
+}
+
 // Whether a raise is UIKit refusing a thread that is not the main one, which
 // the senders answer by sending again from the main thread. Read by its text,
 // and the text only where the raise is NSException's own class answering with
@@ -1373,6 +1454,16 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
         }
         id self_again = receiver;
         [inv setReturnValue:&self_again];
+    }
+    uint64_t before_the_first = 0;
+    if (raised && answeredBeforeTheFirst((void*)receiver, (void*)sel,
+                                         [&](size_t i, void* into) {
+                                             [inv getArgument:into atIndex:static_cast<NSInteger>(i)];
+                                         },
+                                         &before_the_first)) {
+        [raised autorelease];
+        raised = nil;
+        if (sig.methodReturnLength) [inv setReturnValue:&before_the_first];
     }
     if (raised) {
         return hostSendRaised(interpreter, (void*)receiver, (void*)sel,

@@ -564,6 +564,14 @@
     // One of the image's own constant strings, which the guest's releases may
     // never take the last reference of. See ledgered.
     bool isImageLiteral(uint32_t word) const { return image_objects_.count(word) != 0; }
+    // The unit that lay `place` -- a number below nought -- units from a string's
+    // first, and whether a raise of Foundation's for such a place is one the
+    // guest's Foundation did not make; then `answer` is what it answered. The send's
+    // arguments are asked for by their number. See docs/bridge.md, "A place before a
+    // string's first character".
+    uint16_t unitBeforeTheFirst(const void* string, int64_t place) const;
+    bool answeredBeforeTheFirst(void* receiver, void* sel,
+                                const std::function<void(size_t, void*)>& argument, uint64_t* answer);
     // A reference the guest owned, handed to native code as the answer of a
     // guest method whose name says its caller owns what it returns. Off the
     // ledger without a release: the caller holds it now.

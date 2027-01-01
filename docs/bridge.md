@@ -1064,6 +1064,36 @@ a real in `-descriptionWithLocale:` (fifteen then, sixteen now), and the
 classes JSON, property lists and the preferences hand back (`__NSCFArray`,
 `__NSCFString`, `__NSCFData` then).
 
+### A place before a string's first character
+
+A loop that looks at the character before the one it is at asks, with its first,
+for the character at -1. A place is an NSUInteger, and -1 the largest there is; but
+CoreFoundation compared it with the length as the signed number CFIndex is, let it
+by, and answered what lay there. On an iPhone 5 with iOS 9
+(`tests/data/device_string_before_iphone5_ios9.txt`,
+`tools/devprobe/cases/fw_string_before.m`):
+
+| the string | the character at -1 |
+| --- | --- |
+| made at run time, of 8-bit characters, 255 or fewer | its length, as the byte it is kept in: a character of MacRoman |
+| longer than that, or of 16-bit characters | U+0000 |
+| a literal | what the image has before it, as a rule the end of another |
+
+`-getCharacters:range:` and `-substringWithRange:` answer the same for a range that
+begins there and ends inside the string, and so do `CFStringGetCharacterAtIndex`
+and `CFStringGetCharacters`. Every other send refuses such a place there as it does
+today: a search, a replacement, a deletion, a list's and a data's.
+
+Here the place is a number of 32 bits in one of 64, and a short string is one the
+runtime keeps in its pointer: both are refused, with an exception. A game wraps its
+dialogue by such a loop, and the raise left its frame half done; at the next touch
+the page was asked for again, inside itself, until the stack ran out. So a raise out
+of one of the three sends is looked at once more before it is the guest's
+(`answeredBeforeTheFirst`), and for a place before the first it is answered as above
+(`unitBeforeTheFirst`). Nothing is asked of a send that did not raise. What lies
+further back than the length is the object's own header there, and U+0000 here; a
+place more than 4,096 back, and a class of the guest's own, are refused as before.
+
 ## C functions
 
 A C import has no type encoding to marshal by, so its bridge has to know the
