@@ -205,6 +205,7 @@ GLuint ios32_glGetUniformBlockIndex(GLuint program, const GLchar* uniformBlockNa
 void ios32_glInvalidateFramebuffer(GLenum target, GLsizei numAttachments, const GLenum* attachments);
 void ios32_glGetBooleanv(GLenum pname, GLboolean* params);
 void ios32_glGetBufferParameteriv(GLenum target, GLenum pname, GLint* params);
+void* ios32_glMapBufferOES(GLenum target, GLenum access);
 void* ios32_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
 void ios32_glProgramBinary(GLuint program, GLenum binaryFormat, const void* binary, GLsizei length);
 void ios32_glReadBuffer(GLenum src);
@@ -481,6 +482,7 @@ void ios32_glGetQueryiv(GLenum target, GLenum pname, GLint* params);
 #define glInvalidateFramebuffer ios32_glInvalidateFramebuffer
 #define glGetBooleanv ios32_glGetBooleanv
 #define glGetBufferParameteriv ios32_glGetBufferParameteriv
+#define glMapBufferOES ios32_glMapBufferOES
 #define glMapBufferRange ios32_glMapBufferRange
 #define glProgramBinary ios32_glProgramBinary
 #define glReadBuffer ios32_glReadBuffer

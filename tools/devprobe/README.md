@@ -623,8 +623,10 @@ device says before a run; a case under fixed conditions reads none of it.
   `fw.gles.names.<ES1|ES2>.<glGet>`: every name of the 65,536 each answers, how
   many values it writes, and what they are in a new context.
   `fw.gles.environment.<mode>.<format>`: the pixel each of ES 1.1's texture
-  environments makes of a texture of each format. What they run is
-  `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's
+  environments makes of a texture of each format.
+  `fw.gles.buffers.<ES1|ES2>.<kind>`: what mapping, filling and unmapping a
+  buffer says where none is bound, where it was given no data yet or none of it,
+  and of one of sixteen bytes. What they run is `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's
   GPU (docs/graphics.md, "The state").
 - `cases/fw_gles_ground.m` (behaviour), `fw.gles.ground.<format>.<opaque>`: the
   colour seen where a `CAEAGLLayer`'s or a `GLKView`'s picture has an alpha of

@@ -2,7 +2,8 @@
 // values a call takes and refuses; fw.gles.kept.<ES1|ES2>.<what>, what the
 // glGets say of what was set; fw.gles.names.<ES1|ES2>.<glGet>, every name each
 // answers; and fw.gles.environment.<mode>.<format>, the pixel ES 1.1's texture
-// environment makes. What they run is fw_gles_state.h.
+// environment makes; and fw.gles.buffers.<ES1|ES2>.<kind>, what mapping a
+// buffer says. What they run is fw_gles_state.h.
 
 #import "fw_gl.h"
 
@@ -37,6 +38,11 @@ DP_CASE(fw_gles_kept, behaviour) {
 DP_CASE(fw_gles_names, behaviour) {
     for (int which = 1; which <= 2; which++)
         inNew(c, @"fw.gles.names", which, 16, ^(FWGLSay say) { FWGLNames(which, say); });
+}
+
+DP_CASE(fw_gles_buffers, behaviour) {
+    for (int which = 1; which <= 2; which++)
+        inNew(c, @"fw.gles.buffers", which, 16, ^(FWGLSay say) { FWGLBuffers(which, say); });
 }
 
 DP_CASE(fw_gles_environment, behaviour) {

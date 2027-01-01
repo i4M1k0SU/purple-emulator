@@ -1378,6 +1378,25 @@ void quiet() {
     });
 }
 
+// What a guest writes through a mapping, where the buffer was offered new
+// contents before the unmap: they are refused, and the mapping goes on.
+void mapping() {
+    inContext(1, ^(Thread& t) {
+        constexpr uint32_t kArray = 0x8892;
+        t.gl("BindBuffer", {kArray, t.gen("GenBuffers")});
+        t.gl("BufferData", {kArray, 4, t.put<uint32_t>({0x11111111}), 0x88E8});
+        const uint32_t at = t.gl("MapBufferOES", {kArray, 0x88B9});
+        t.gl("BufferData", {kArray, 4, t.put<uint32_t>({0x22222222}), 0x88E8});
+        const uint32_t offered = t.error(), written = 0x33333333;
+        if (at) memcpy(t.host(at), &written, 4);
+        const uint32_t good = t.gl("UnmapBufferOES", {kArray}), after = t.error();
+        const uint32_t again = t.gl("MapBufferRangeEXT", {kArray, 0, 4, 1});
+        uint32_t holds = 0;
+        if (again) memcpy(&holds, t.host(again), 4);
+        say("mapping", "offered %x, unmap %u %x, holds %x", offered, good, after, holds);
+    });
+}
+
 // A texture whose levels are given smallest first, each a colour of its own,
 // drawn over one pixel, two and four of the target: what is seen says which
 // level was sampled, and that it is the guest's.
@@ -1503,10 +1522,13 @@ int main(int argc, char** argv) {
                 state(api, 16, "enum", ^(FWGLSay said) { FWGLSettings(api, said); });
                 state(api, 16, "kept", ^(FWGLSay said) { FWGLKept(api, said); });
                 state(api, 16, "names", ^(FWGLSay said) { FWGLNames(api, said); });
+                state(api, 16, "buffers", ^(FWGLSay said) { FWGLBuffers(api, said); });
             }
             state(1, 4, "environment", ^(FWGLSay said) { FWGLEnvironment(said); });
         } else if (which == "quiet") {
             quiet();
+        } else if (which == "mapping") {
+            mapping();
         } else if (which == "levels") {
             levels();
         } else if (which == "ground") {
