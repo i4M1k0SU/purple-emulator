@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import tempfile
@@ -320,7 +321,7 @@ def check_the_bundle_keeps_its_name_where_the_path_allows() -> None:
     # The home's own link of that name is made after this one and steps over
     # it, and the sweep of the last guest's .app links keeps one that leads to
     # this guest's bundle.
-    home = src[src.index("void ObjCBridge::setGuestContainer("):]
+    home = src[src.index("std::string ObjCBridge::setGuestContainer("):]
     check("the home's sweep of .app links keeps the one that leads to this bundle",
           ("if (own && [to isEqualToString:own]) continue;" in home,
            "![fm fileExistsAtPath:link] &&" in home), (True, True))
@@ -695,11 +696,12 @@ def check_a_home_with_something_left_in_it_is_made_again() -> None:
     """A directory or a file where a link belongs is moved away and the link made.
 
     The home is one directory for every guest. When a guest's Documents link
-    was gone and a directory stood in its place, the next launch said "is not
-    a link; the guest writes where the host does" and gave up -- and so did
-    every launch after it on that simulator, for every guest, until a restart
-    emptied the link directory. A guest given up on is handed the launcher's
-    long paths, and one of them could not open its data through them.
+    was gone and a directory stood in its place, the next launch gave up, and so
+    did every launch after it on that simulator, for every guest, until a
+    restart emptied the link directory.
+
+    A launch that gives up is none: the guest would write where the launcher
+    does, over what another one left there, and read that as its own.
 
     m32run --homelinks leaves a directory with files in it where the Documents
     link was and makes the home again: it is a home, the link is back, the
@@ -722,6 +724,19 @@ def check_a_home_with_something_left_in_it_is_made_again() -> None:
     got = _homelinks()
     for line in lines:
         check(line, got.get(line), ["1"])
+    check("where there can be none, the launch is told what to say, and what stood there is left",
+          (got.get("a file in its place"), got.get("...and no home (1)"), got.get("a home says nothing")),
+          (["\"The folders for this app's data could not be made.\""], ["1"], ['""']))
+    check("...a full disk as what it is", got.get("a full disk"), ['"There is not enough free space."'])
+    strings = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    check("...each in Japanese too", [bool(strings.get(said, {}).get("localizations", {}).get("ja")) for said in
+                                     ("The folders for this app's data could not be made.",
+                                      "There is not enough free space.")], [True, True])
+    launch = read_source("core/host/guest_runtime.mm")
+    at = launch.index("const std::string homeless = s->bridge->setGuestContainer(app.identifier.UTF8String);")
+    check("...and no guest runs without one",
+          ("if (error) *error = @(homeless.c_str());" in launch[at:at + 600], "return NO;" in launch[at:at + 600]),
+          (True, True))
     off = _homelinks(IOS32_HOME_RELINK="0")
     check("IOS32_HOME_RELINK=0: the launch gives up, and the next, and the next",
           [off.get(line) for line in ("left a directory: a home still (1)",
@@ -733,7 +748,7 @@ def check_a_home_with_something_left_in_it_is_made_again() -> None:
     check("...with nothing written over even so",
           off.get("...nothing is written over (1)"), ["1"])
     src = read_source("core/src/bridge/objc_bridge.mm")
-    home = src[src.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
+    home = src[src.index("std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
     home = home[:home.index("\n}\n")]
     check("the launch clears what is not a link before it says it cannot",
           ("if (!relinks || !clearHomeLeftover(fm, link, theirs, kept)) {" in home,

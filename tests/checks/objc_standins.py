@@ -218,7 +218,7 @@ def check_the_icloud_store_keeps_what_it_is_given() -> None:
     check("the class is substituted whether or not there is a container, unless iCloud keeps the app's",
           'if (strcmp(want, "NSUbiquitousKeyValueStore") == 0 && !iCloudKeepsAStore()) {\n'
           '        want = "Ios32UbiquitousKeyValueStore";' in src, True)
-    i = src.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {")
+    i = src.index("std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {")
     container = src[i:src.index("\n}\n", i)]
     check("the container gives it Library/SyncedPreferences/<id>.plist, cleared first",
           ('setGuestKeyValueStoreFile("");' in container,

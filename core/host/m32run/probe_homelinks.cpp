@@ -527,6 +527,19 @@
                     text_of(two + "/Left in home/Documents") == "a file" &&
                     kind(host + "/tmp/probe.two/whose.txt") == '-');
 
+            // And none at all: a file stands where the home belongs, or the
+            // disk is full. Each says what to tell the person.
+            auto text = [](const char* what, const std::string& said) { printf("  %-40s \"%s\"\n", what, said.c_str()); };
+            put(root + "/f", "a file");
+            bridge.planGuestContainerAt(host, root + "/f");
+            text("a file in its place", bridge.setGuestContainer("probe.two"));
+            num("...and no home (1)", bridge.guestHome().empty() && text_of(root + "/f") == "a file");
+            CFErrorRef full = CFErrorCreate(nullptr, CFSTR("NSCocoaErrorDomain"), 640, nullptr);
+            text("a full disk", ObjCBridge::whyNoHome(full));
+            CFRelease(full);
+            bridge.planGuestContainerAt(host, home);
+            text("a home says nothing", bridge.setGuestContainer("probe.two"));
+
             // A standalone app (docs/standalone.md): the container is the
             // guest's own, laid out as the system lays one out, and what a
             // device kept outside it is in the host's directory in Library.

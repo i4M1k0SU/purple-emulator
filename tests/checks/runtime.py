@@ -267,7 +267,7 @@ def check_the_container_halves_are_spelled_as_a_phone_spells_them() -> None:
     print("\nthe container halves are spelled as a phone spells them")
     bridge = read_source("core/src/bridge/objc_bridge.mm")
     home = bridge[bridge.index(
-        "void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
+        "std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
     home = home[:home.index("\n}\n")]
     check("data/<id> has Documents and Library, as a phone has them",
           ('@"Documents" : [data stringByAppendingPathComponent:@"Documents"]' in home,
@@ -411,7 +411,7 @@ def check_migrations_are_in_one_place() -> None:
                                        "moveImagesOutOfBundles", "removeGuestData", "crawl.py")),
           True)
     bridge = read_source("core/src/bridge/objc_bridge.mm")
-    home = bridge[bridge.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
+    home = bridge[bridge.index("std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
     home = home[:home.index("\n}\n")]
     code = "\n".join(l for l in outside.splitlines() if not l.strip().startswith("//"))
     check("nothing outside migrations.mm moves an old layout",

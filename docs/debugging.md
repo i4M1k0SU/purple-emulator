@@ -1633,12 +1633,12 @@ when unused:
   one ... all the same" in the log, once, is a view that was given one
   anyway.
 - `IOS32_HOME_RELINK=0` gives up on a home in which something that is not a
-  link stands where one belongs ("is not a link; the guest writes where the
-  host does"), which hands that guest and every guest after it on the same
-  simulator the launcher's long paths until `/tmp` is emptied. By default
-  what is there is moved away and the link made again ("was a directory and
-  not a link: N item(s) moved into ..."): into the Documents, Library or tmp
-  of the guest the home was last made for, read from the note beside the
+  link stands where one belongs ("is not a link; the guest has no home"),
+  and neither that guest nor any after it on the same simulator is launched
+  until `/tmp` is emptied. By default what is there is moved away and the
+  link made again ("was a directory and not a link: N item(s) moved into
+  ..."): into the Documents, Library or tmp of the guest the home was last
+  made for, read from the note beside the
   home (`h.id`), with any name that guest already has put aside under
   `Documents/data/<id>/Left in home`; all of it is put aside there, under
   the guest now starting, when there is no note. A standalone app has no note:

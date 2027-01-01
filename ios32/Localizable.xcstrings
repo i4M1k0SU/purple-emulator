@@ -1280,6 +1280,17 @@
         }
       }
     },
+    "The folders for this app's data could not be made." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリのデータ用ディレクトリを作成できませんでした。"
+          }
+        }
+      }
+    },
     "the guest stopped before its delegate launched" : {
       "extractionState" : "manual",
       "localizations" : {

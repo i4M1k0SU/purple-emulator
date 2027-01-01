@@ -2817,7 +2817,7 @@ def check_a_guest_class_keeps_its_own_name() -> None:
            "made = allocateClassPairAsRegistered(super ? super : [NSObject class]," in alloc,
            "cls = allocateClassPairAsRegistered(super, reg_name.c_str(), 0);" in src),
           (True, True, True))
-    home = src[src.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
+    home = src[src.index("std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
     home = home[:home.index("\n}\n")]
     check("the guest's home holds a link to its bundle, under the bundle's own name",
           ("[container stringByAppendingPathComponent:bundle.lastPathComponent]" in home,

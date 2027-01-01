@@ -2413,7 +2413,7 @@ def check_a_linked_shader_pair_is_kept_when_asked() -> None:
           0 <= keep < link.index("p.t = glslTranslate(vs->second.src, fs->second.src, p.bound_attribs);"),
           True)
     home = read_source("core/src/bridge/objc_bridge.mm")
-    home = home[home.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
+    home = home[home.index("std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
     check("the index names the guest by its bundle identifier",
           "glslCorpusSetOrigin(bundle_id);" in home[:home.index("\n}\n")], True)
     hdr = read_source("core/include/ios32/glsl_corpus.h")

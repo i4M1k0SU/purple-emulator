@@ -3956,7 +3956,7 @@ def check_the_bundle_link_is_inside_the_guests_home() -> None:
     # Which the home's sweep of the last guest's .app links has to leave: it
     # took the short link out with them, and every app that opened its
     # resources by path stopped at its first one.
-    home = src[src.index("void ObjCBridge::setGuestContainer("):]
+    home = src[src.index("std::string ObjCBridge::setGuestContainer("):]
     home = home[:home.index("\n}\n")]
     check("...and the sweep of the last guest's .app links leaves this guest's own",
           ("NSString* to = [fm destinationOfSymbolicLinkAtPath:stale error:nil];" in home,
