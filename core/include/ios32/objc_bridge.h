@@ -1929,6 +1929,10 @@ bool setsTheDevice(void* receiver, const char* sent, long to);
 // for its page to begin where its bar ends, and 0 for any other controller. See
 // insetForABar in run_loop_chrome.mm.
 double insetKeptForABar(const void* controller);
+// Stands the toolbar of a guest's navigation controller at the foot of its view, where the
+// system has it in no view, and tells its page of it. Nothing for any other controller. Main
+// thread only. See foot_bars.mm.
+void settleTheFootOfAPage(const void* controller);
 // Gives the running guest's screen the shape of `orientation`, its sides
 // swapped where they are the other shape, for a turn the guest was told
 // (kShape): the screen then follows the orientation, as a landscape app's

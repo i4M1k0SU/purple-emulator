@@ -1055,6 +1055,17 @@ device says before a run; a case under fixed conditions reads none of it.
   the page under it begins, with the status bar shown and hidden, for a page and a table,
   in tabs and presented, under a bar of each look and with none; of a build for each SDK
   (docs/uikit.md, "The page under a navigation bar").
+- `cases/fw_nav_toolbar.m` (device), `fw.foot.*`: where a navigation controller's toolbar
+  stands, whose view it is in, where the page above it ends and where its items lie, with
+  and without spaces between them, over a page, a table and in tabs; `fw_nav_toolbar_then`
+  is what becomes of it as it is shown, hidden and given other items, and as a page that
+  hides it comes and goes. `fw_nav_toolbar_sizes` is what the system's bars say they fit, and
+  `fw_nav_toolbar_across` the same page on a phone on its side, for a bundle whose plist names
+  the landscapes alone. Of a build for each SDK (docs/uikit.md, "The toolbar at the foot of a
+  page").
+- `cases/fw_own_methods.m` (device), `fw.own.*`: which of the methods apps replace each
+  class of UIKit has of its own, and does not take from a class above (docs/bridge.md, "The
+  class a method is changed on").
 - `cases/fw_bar_colours.m` (device), `fw.barcolours.*`: the colour of a navigation
   controller's bar, a navigation bar, a toolbar and a search bar at the top, in the
   middle and at the foot, and the brightest and darkest of their title and button,

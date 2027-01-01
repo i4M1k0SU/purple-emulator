@@ -2810,6 +2810,8 @@ static char kIos32KeptOut;
 // What keepControllerOutOfTheSafeArea last took a controller's part of the scene's insets back with,
 // and what the view answered before that.
 static char kIos32TakenBack, kIos32BeforeThat;
+// What a page has at its foot for a toolbar it goes on under: see foot_bars.mm.
+static char kIos32FootsInset;
 static CGFloat g_bars_top = 0;
 
 static void learnWhereABarStands() {
@@ -2820,6 +2822,10 @@ static void learnWhereABarStands() {
 
 static void noteTheBarsInset(UIViewController* vc, CGFloat inset) {
     objc_setAssociatedObject(vc, &kIos32BarsInset, @(inset), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static CGFloat insetOfTheFoot(UIViewController* page) {
+    return [objc_getAssociatedObject(page, &kIos32FootsInset) doubleValue];
 }
 
 static bool hasItsBarsInsetNoted(UIViewController* vc) {
@@ -2914,11 +2920,11 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
     if (vc.parentViewController) {
         // Including one cancelled while it stood alone: a controller acquires
         // a parent after its view exists, and the number that was right then
-        // is wrong now. What it has for its own bar stays.
+        // is wrong now. What it has for a bar stays.
         if (hasItsBarsInsetNoted(vc))
             noteTheBarsInset(vc, insetForABar((UINavigationController*)vc,
                                               ((UINavigationController*)vc).navigationBarHidden, false));
-        const UIEdgeInsets own = UIEdgeInsetsMake(insetKeptForABar(receiver), 0, 0, 0);
+        const UIEdgeInsets own = UIEdgeInsetsMake(insetKeptForABar(receiver), 0, insetOfTheFoot(vc), 0);
         if (!UIEdgeInsetsEqualToEdgeInsets(vc.additionalSafeAreaInsets, own)) {
             vc.additionalSafeAreaInsets = own;
         }

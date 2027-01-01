@@ -3440,7 +3440,10 @@ enum GuestTransition {
         }
         // A toolbar reaches the screen the same three ways a
         // navigation bar does and is the same kind of surface.
-        if let nav = vc as? UINavigationController { makeOpaque(nav.toolbar, of: nav) }
+        if let nav = vc as? UINavigationController {
+            makeOpaque(nav.toolbar, of: nav)
+            Ios32Runtime.settleTheFoot(of: nav)
+        }
     }
 
     /// A controller's children as UIKit keeps them, read through

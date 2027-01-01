@@ -9913,6 +9913,7 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
         section = (cut("static char kIos32SlotInABar,", "\n") + cut("static NSNumber* ios32SlotOf(UIView* v) {", "}\n") +
                    cut("static void ios32PutAt(UIView* v,") +
                    parts[parts.index("// On a picker: the views made for"):parts.index("static NSArray* ios32PartsOfAPicker(")] + section)
+        section += "static void installWhatAToolbarHolds(void) {}\nstatic void installTheBarsAtTheFoot(void) {}\n"  # _FOOT_BAR_DRIVER
         section += cut("// UIButtonTypeRoundedRect was a white button with a grey edge", until="}  // namespace\n")
         section += cut("// Before iOS 7 a text was as many lines as it took", until="}  // namespace\n")
         header = read_source("core/include/ios32/objc_bridge.h")
@@ -11629,6 +11630,394 @@ def check_a_page_begins_where_its_bar_ends() -> None:
           ["1, appears: 1"] * 4)
     check("all of it is put in place with UIKit's other answers",
           [defaults.count(f"{one}();") for one in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea")], [1, 1])
+
+
+_FOOT_BAR_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_toolbar_stands_at_the_foot_of_its_page: toolbar_items.mm and foot_bars.mm whole, with the inset a page has
+// for its foot, cut from core/src/bridge/objc_bridge/run_loop_chrome.mm.
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <string>
+#undef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 1
+@@ITEMS@@
+static CGFloat g_bars_top = 10;
+static thread_local int t_guest_makes = 0;
+static NSArray* g_not_held;
+static bool theGuestHolds(id obj) { return ![g_not_held containsObject:obj]; }
+static bool ofTheClassOrTheGuests(id obj, Class framework) { return [obj class] == framework; }
+static const char* g_told = "320x568";
+static const char* screenOverride() { return g_told; }
+static int g_way_up = 1;
+static int hostInterfaceOrientation() { return g_way_up; }
+static bool g_pad;
+static bool guestIsPad() { return g_pad; }
+// An app's own, that says how high it is.
+@interface High : UIToolbar
+@end
+@implementation High
+- (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake([super sizeThatFits:size].width, 60); }
+@end
+// The system's own navigation controller has no such note.
+@interface Systems : UINavigationController
+@end
+@implementation Systems
+@end
+static bool hasItsBarsInsetNoted(UIViewController* vc) { return vc && ![vc isKindOfClass:[Systems class]]; }
+@@CUT@@
+// A page that comes or goes with an animation, as UIKit's coordinator tells of it.
+@interface Along : NSObject <UIViewControllerTransitionCoordinator>
+@property(nonatomic, copy) void (^done)(id);
+@end
+@implementation Along
+- (BOOL)isAnimated { return YES; }
+- (BOOL)animateAlongsideTransition:(void (^)(id))moves completion:(void (^)(id))done {
+    moves(self);
+    self.done = done;
+    return YES;
+}
+@end
+@interface Laid : UIView
+@property(nonatomic) int asked;
+@end
+@implementation Laid
+- (void)setNeedsLayout { [super setNeedsLayout]; ++self.asked; }
+@end
+@interface Stack : UINavigationController
+@property(nonatomic, retain) Along* along;
+@end
+@implementation Stack
+- (id)transitionCoordinator { return self.along; }
+@end
+static UIBarButtonItem* item(UIBarButtonSystemItem which) {
+    return [[[UIBarButtonItem alloc] initWithBarButtonSystemItem:which target:nil action:nil] autorelease];
+}
+static UIViewController* page(NSArray* items) {
+    UIViewController* const vc = [[UIViewController new] autorelease];
+    vc.toolbarItems = items;
+    return vc;
+}
+static std::string place(UINavigationController* nav) {
+    UIToolbar* const bar = nav.toolbar;
+    const CGRect f = bar.frame;
+    char at[160];
+    snprintf(at, sizeof at, "%g,%g %gx%g%s %s, %lu of the page's %lu, at its foot %g", f.origin.x, f.origin.y, f.size.width,
+             f.size.height, bar.hidden ? " hidden" : "",
+             bar.superview == nav.view ? "in the controller's view" : bar.superview ? "elsewhere" : "in nothing",
+             (unsigned long)bar.items.count, (unsigned long)nav.topViewController.toolbarItems.count,
+             nav.topViewController.additionalSafeAreaInsets.bottom);
+    return at;
+}
+static Stack* stack(UIViewController* root) {
+    Stack* const nav = [[[Stack alloc] initWithRootViewController:root] autorelease];
+    nav.view.frame = CGRectMake(0, 0, 320, 568);
+    nav.toolbar.translucent = NO;
+    return nav;
+}
+static void waits(double seconds) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
+int main() {
+    @autoreleasepool {
+        // Up to iOS 18, and since.
+        g_bars_top = 0;
+        IMP const uikits_gives = class_getMethodImplementation([UIViewController class], @selector(setToolbarItems:animated:));
+        installWhatAToolbarHolds();
+        installTheBarsAtTheFoot();
+        const bool left = class_getMethodImplementation([UIViewController class], @selector(setToolbarItems:animated:)) == uikits_gives;
+        g_bars_top = 10;
+        installTheBarsAtTheFoot();
+        printf("where UIKit puts the bar itself: %s\n", left ? "left to it" : "done again");
+        const auto say = [](const char* what, const std::string& how) { printf("%s: %s\n", what, how.c_str()); };
+        UIBarButtonItem *const add = item(UIBarButtonSystemItemAdd), *const grows = item(UIBarButtonSystemItemFlexibleSpace),
+                               *const trash = item(UIBarButtonSystemItemTrash), *const fixed = item(UIBarButtonSystemItemFixedSpace);
+        UIViewController* const root = page(@[add, grows, trash]);
+        Stack* const nav = stack(root);
+        [nav viewDidLayoutSubviews];
+        say("one that was never shown", place(nav));
+        nav.toolbarHidden = NO;
+        say("shown", place(nav));
+        say("what UIKit has of the page's items", std::to_string(g_items_of_a_page(root, @selector(toolbarItems)).count));
+        nav.toolbarHidden = YES;
+        say("hidden again", place(nav));
+        [nav setToolbarHidden:NO animated:YES];
+        say("slides in", place(nav) + (nav.toolbar.layer.animationKeys.count ? ", moving" : ""));
+        [nav setToolbarHidden:YES animated:YES];
+        say("slides out", place(nav));
+        waits(0.6);
+        say("has slid out", place(nav));
+        [nav setToolbarHidden:YES animated:YES];
+        [nav setToolbarHidden:NO animated:YES];
+        waits(0.6);
+        say("out and in again", place(nav));
+        root.toolbarItems = @[add, trash];
+        say("other items for the page", place(nav));
+        nav.toolbar.items = @[add];
+        [nav viewDidLayoutSubviews];
+        say("another item for the bar", place(nav));
+        UIViewController* const next = page(@[trash]);
+        [nav pushViewController:next animated:NO];
+        [nav viewDidLayoutSubviews];
+        say("a page is pushed", place(nav));
+        UIViewController* const hides = page(@[add, add]);
+        hides.hidesBottomBarWhenPushed = YES;
+        [nav pushViewController:hides animated:NO];
+        // UIKit says so as it pushes, in a window; a driver has none.
+        nav.along = [[Along new] autorelease];
+        ((void (*)(id, SEL, BOOL, BOOL))uikits_hides())(nav, @selector(setToolbarHidden:animated:), YES, NO);
+        [nav viewDidLayoutSubviews];
+        say("a page that hides it comes", place(nav));
+        nav.along.done(nil);
+        say("...and is there", place(nav));
+        [nav popViewControllerAnimated:NO];
+        ((void (*)(id, SEL, BOOL, BOOL))uikits_hides())(nav, @selector(setToolbarHidden:animated:), NO, NO);
+        [nav viewDidLayoutSubviews];
+        nav.along.done(nil);
+        say("...and goes", place(nav));
+        nav.along = nil;
+        nav.topViewController.additionalSafeAreaInsets = UIEdgeInsetsMake(0, 0, 5, 0);
+        nav.toolbar.translucent = YES;
+        settleTheFootOfAPage(nav);
+        say("seen through, a page with 5 of its own", place(nav));
+        nav.toolbarHidden = YES;
+        say("seen through and hidden", place(nav));
+        nav.topViewController.additionalSafeAreaInsets = UIEdgeInsetsZero;
+        nav.topViewController.toolbarItems = nil;
+        say("no items any more", place(nav));
+        nav.topViewController.toolbarItems = @[trash];
+
+        // Gone to the left with a page, and then shown by the app.
+        nav.toolbar.frame = CGRectMake(-320, 524, 320, 44);
+        [nav setToolbarHidden:NO animated:YES];
+        CABasicAnimation* const slide = (id)[nav.toolbar.layer animationForKey:@"position"];
+        say("slides in from", [NSString stringWithFormat:@"%g,%g", [slide.fromValue CGPointValue].x + (slide.additive ? 160 : 0),
+                                                         [slide.fromValue CGPointValue].y + (slide.additive ? 546 : 0)].UTF8String);
+        waits(0.6);
+        UIView* const taken = [[UIView new] autorelease];
+        [taken addSubview:nav.toolbar];
+        nav.toolbar.frame = CGRectMake(1, 2, 30, 40);
+        [nav viewDidLayoutSubviews];
+        say("taken elsewhere by the app", place(nav));
+        [nav.view addSubview:nav.toolbar];
+        [nav viewDidLayoutSubviews];
+        nav.toolbarHidden = YES;
+        nav.toolbarHidden = NO;
+        [nav.toolbar removeFromSuperview];
+        [nav viewDidLayoutSubviews];
+        say("taken out by the app", place(nav));
+        UIView* const apps = [[UIView new] autorelease];
+        Stack* const moved = stack(page(@[add]));
+        [apps addSubview:moved.toolbar];
+        moved.toolbar.frame = CGRectMake(1, 2, 30, 40);
+        moved.toolbarHidden = NO;
+        say("put elsewhere by the app", place(moved));
+        Systems* const its = [[[Systems alloc] initWithRootViewController:page(@[add])] autorelease];
+        its.view.frame = CGRectMake(0, 0, 320, 568);
+        its.toolbarHidden = NO;
+        [its viewDidLayoutSubviews];
+        say("the system's own", its.toolbar.superview == its.view ? "moved" : "left alone");
+
+        UITabBarController* const tabs = [[UITabBarController new] autorelease];
+        Stack* const inside = stack(page(@[add]));
+        tabs.viewControllers = @[inside];
+        tabs.view.frame = CGRectMake(0, 0, 320, 568);
+        [tabs.view addSubview:inside.view];
+        inside.view.frame = tabs.view.bounds;
+        [tabs.view addSubview:tabs.tabBar];
+        for (CGFloat y : {519, 0, 600}) {
+            tabs.tabBar.frame = CGRectMake(0, y, 320, 49);
+            tabs.tabBar.hidden = NO;
+            inside.toolbarHidden = YES;
+            inside.toolbarHidden = NO;
+            say(y == 519 ? "over the tabs" : y ? "the tabs out of sight" : "the tabs at the top", place(inside));
+            const double apart = y - CGRectGetMaxY(inside.toolbar.frame);
+            if (y == 519) say("between it and the tabs", apart > 0 && apart < 1e-5 ? "next to nothing" : std::to_string(apart));
+        }
+
+        const auto fits = [](UIToolbar* bar) {
+            std::string all;
+            for (CGSize size : {CGSizeZero, CGSizeMake(200, 10)}) {
+                const CGSize s = [bar sizeThatFits:size];
+                all += (all.empty() ? "" : " ") + std::to_string((int)s.width) + "x" + std::to_string((int)s.height);
+            }
+            return all;
+        };
+        UIToolbar* const any = [[UIToolbar new] autorelease];
+        say("fits", fits(any));
+        g_way_up = 3;
+        say("fits, the phone on its side", fits(any));
+        g_told = "1024x768", g_pad = true;
+        say("fits, a pad on its side", fits(any));
+        g_way_up = 2;
+        say("fits, a pad upright", fits(any));
+        g_told = "320x568", g_pad = false, g_way_up = 1;
+        g_not_held = @[any];
+        say("fits, one of the system's", fits(any) == "320x44 320x44" ? "as the app's" : "its own");
+        Stack* const turned = stack(page(@[add]));
+        g_not_held = @[turned.toolbar];
+        turned.toolbarHidden = NO;
+        say("fits, a page's, the app never having asked for the bar", fits(turned.toolbar));
+        turned.toolbarHidden = YES;
+        say("fits, the same out of sight", fits(turned.toolbar));
+        turned.toolbarHidden = NO;
+        Laid* const around = [[[Laid alloc] initWithFrame:CGRectMake(0, 0, 320, 568)] autorelease];
+        turned.view = around;
+        [around addSubview:turned.toolbar];
+        [turned viewDidLayoutSubviews];
+        around.asked = 0;
+        [turned viewDidLayoutSubviews];
+        say("laid out once more", std::to_string(around.asked));
+        g_way_up = 4;
+        around.bounds = CGRectMake(0, 0, 568, 320);
+        around.asked = 0;
+        [turned viewDidLayoutSubviews];
+        say("turned on its side", place(turned) + (around.asked ? ", to be laid out again" : ""));
+        turned.toolbar.translucent = YES;
+        [turned viewDidLayoutSubviews];
+        say("on its side and seen through", place(turned));
+        g_way_up = 1;
+        Stack* const own = [[[Stack alloc] initWithNavigationBarClass:nil toolbarClass:[High class]] autorelease];
+        own.viewControllers = @[page(@[add])];
+        own.view.frame = CGRectMake(0, 0, 320, 568);
+        own.toolbar.translucent = YES;
+        own.toolbarHidden = NO;
+        say("one of the app's class", place(own));
+
+        const auto lie = [&](NSArray* given) {
+            UIToolbar* const bar = [[UIToolbar new] autorelease];
+            bar.items = given;
+            NSArray* const has = ((NSArray * (*)(id, SEL)) uikits_items())(bar, @selector(items));
+            return std::to_string(bar.items.count) + (bar.items.count == has.count ? "" : " and one more") +
+                   (has.count && isASpaceThatGrows(has.lastObject) ? " that grows" : "");
+        };
+        say("two items", lie(@[add, trash]));
+        say("with a fixed space", lie(@[add, fixed, trash]));
+        say("with one that grows", lie(@[add, grows, trash]));
+        say("none", lie(@[]));
+        NSData* const kept = [NSKeyedArchiver archivedDataWithRootObject:@[add, trash, item(UIBarButtonSystemItemFlexibleSpace)]
+                                                   requiringSecureCoding:NO error:nil];
+        NSKeyedUnarchiver* const from = [[[NSKeyedUnarchiver alloc] initForReadingFromData:kept error:nil] autorelease];
+        from.requiresSecureCoding = NO;
+        say("out of an archive, with one that grows", lie([from decodeObjectForKey:NSKeyedArchiveRootObjectKey]));
+        UIToolbar* const bar = [[UIToolbar new] autorelease];
+        g_not_held = @[bar, add, trash];
+        bar.items = @[add, trash];
+        const auto uikits_has = [](UIToolbar* of) { return std::to_string(((NSArray * (*)(id, SEL)) uikits_items())(of, @selector(items)).count); };
+        say("a bar of the system's", uikits_has(bar));
+        g_not_held = @[bar, add];
+        bar.items = @[trash, add];
+        say("a bar never asked for, with an item of the app's", uikits_has(bar));
+        // Up to iOS 18 the bar stands in the controller's view, and UIKit gives it the items.
+        g_bars_top = 0;
+        UIViewController* const first = page(nil);
+        Systems* const before = [[[Systems alloc] initWithRootViewController:first] autorelease];
+        [before.view addSubview:before.toolbar];
+        const auto given = [&](NSArray* but) {
+            g_not_held = [@[before.toolbar, add, trash] arrayByAddingObjectsFromArray:but];
+            before.toolbar.items = nil;
+            before.toolbar.items = @[add, trash];
+            return uikits_has(before.toolbar);
+        };
+        say("the bar of a controller of the app's", given(@[first]));
+        say("the bar of a page of the app's", given(@[before]));
+        say("the bar of neither", given(@[before, first]));
+        g_not_held = nil;
+        const auto uikits_fit = [](UIToolbar* of) {
+            const CGSize s = ((CGSize (*)(id, SEL, CGSize))uikits_fits())(of, @selector(sizeThatFits:), CGSizeMake(200, 10));
+            const CGSize now = [of sizeThatFits:CGSizeMake(200, 10)];
+            return std::string(CGSizeEqualToSize(s, now) ? "UIKit's" : CGSizeEqualToSize(now, CGSizeMake(320, 44)) ? "the era's" : "neither");
+        };
+        say("what fits where UIKit puts the bar itself", uikits_fit(before.toolbar) + ", in no view " + uikits_fit(bar));
+        g_bars_top = 10;
+        Stack* const unheld = stack(page(@[add, trash]));
+        g_not_held = @[unheld.toolbar];
+        unheld.toolbarHidden = NO;
+        say("a page's, the app never having asked for the bar", uikits_has(unheld.toolbar));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_toolbar_stands_at_the_foot_of_its_page() -> None:
+    """The toolbar of a guest's navigation controller stands where an iPhone 5 has it.
+
+    UIKit of iOS 26 puts it in no view: its items float over the page's last rows, in the middle, on no ground. The
+    places are the device's (fw.foot.*, tools/devprobe/cases/fw_nav_toolbar.m)."""
+    print("\na toolbar stands at the foot of its page")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    parts = ROOT / "core/src/bridge/objc_bridge"
+    of_the_foot = "static char kIos32FootsInset;\n" + _part(src, "static CGFloat insetOfTheFoot(") + "\n}\n"
+    own = "".join(_part(src, f"static {one}(Class cls, SEL sel") + "\n}\n" for one in ("IMP uikitsOwn", "void putInPlace"))
+    foot = (parts / "foot_bars.mm").read_text()
+    # UIKit's own methods, for what UIKit does by itself in a window.
+    reach = ("static IMP g_hides, g_has, g_fits;\nstatic IMP uikits_hides() { return g_hides; }\n"
+             "static IMP uikits_items() { return g_has; }\nstatic IMP uikits_fits() { return g_fits; }\n")
+    install = "    IMP const items = uikitsOwn(tools, has), given = uikitsOwn(tools, takes), fitting = uikitsOwn(tools, fits);\n"
+    stands = "    IMP const hidden = uikitsOwn(stack, hides), layout = uikitsOwn(stack, laid);\n"
+    check("UIKit's own are read before they are replaced", (foot.count(install), foot.count(stands)), (1, 1))
+    program = (_FOOT_BAR_DRIVER.replace("@@ITEMS@@", (parts / "toolbar_items.mm").read_text())
+               .replace("@@CUT@@", of_the_foot + own + reach + foot.replace(
+                   install, install + "    g_has = items, g_fits = fitting;\n").replace(stands, stands + "    g_hides = hidden;\n")))
+    why, answers = _catalyst_run(program, "foot_bar")
+    check("the driver runs", why, "")
+    got = {k: v.strip() for k, v in answers}
+    there, at = "in the controller's view", "0,524 320x44 in the controller's view"
+    for what, want in (
+        ("one that was never shown", f"0,568 320x44 hidden {there}, 0 of the page's 3, at its foot 0"),
+        ("shown", f"{at}, 3 of the page's 3, at its foot 0"),
+        ("what UIKit has of the page's items", "0"),
+        ("hidden again", "0,568 320x44 hidden in nothing, 3 of the page's 3, at its foot 0"),
+        ("slides in", f"{at}, 3 of the page's 3, at its foot 0, moving"),
+        ("slides out", f"0,568 320x44 {there}, 3 of the page's 3, at its foot 0"),
+        ("has slid out", "0,568 320x44 hidden in nothing, 3 of the page's 3, at its foot 0"),
+        ("out and in again", f"{at}, 3 of the page's 3, at its foot 0"),
+        ("other items for the page", f"{at}, 2 of the page's 2, at its foot 0"),
+        ("another item for the bar", f"{at}, 1 of the page's 2, at its foot 0"),
+        ("a page is pushed", f"{at}, 1 of the page's 1, at its foot 0"),
+        ("a page that hides it comes", f"-320,524 320x44 {there}, 1 of the page's 2, at its foot 0"),
+        ("...and is there", "-320,524 320x44 hidden in nothing, 1 of the page's 2, at its foot 0"),
+        ("...and goes", f"{at}, 1 of the page's 1, at its foot 0"),
+        ("seen through, a page with 5 of its own", f"{at}, 1 of the page's 1, at its foot 49"),
+        ("seen through and hidden", "0,568 320x44 hidden in nothing, 1 of the page's 1, at its foot 5"),
+        ("no items any more", "0,568 320x44 hidden in nothing, 1 of the page's 0, at its foot 0"),
+        ("slides in from", "160,590"),
+        ("taken elsewhere by the app", "1,2 30x40 elsewhere, 1 of the page's 1, at its foot 44"),
+        ("taken out by the app", "0,524 320x44 in nothing, 1 of the page's 1, at its foot 44"),
+        ("put elsewhere by the app", "1,2 30x40 elsewhere, 0 of the page's 1, at its foot 0"),
+        ("the system's own", "left alone"),
+        ("over the tabs", f"0,475 320x44 {there}, 1 of the page's 1, at its foot 0"),
+        ("between it and the tabs", "next to nothing"),
+        ("turned on its side", f"0,288 568x32 {there}, 1 of the page's 1, at its foot 0, to be laid out again"),
+        ("laid out once more", "0"),
+        ("on its side and seen through", f"0,288 568x32 {there}, 1 of the page's 1, at its foot 32"),
+        ("one of the app's class", f"0,508 320x60 {there}, 1 of the page's 1, at its foot 60"),
+        ("the tabs at the top", f"{at}, 1 of the page's 1, at its foot 0"),
+        ("the tabs out of sight", f"{at}, 1 of the page's 1, at its foot 0"),
+    ):
+        check(f"the bar at the foot: {what}", got.get(what), want)
+    check("a toolbar fits the screen across, 44 points high and 32 on a phone on its side, whatever it is asked with",
+          [got.get("fits" + k) for k in ("", ", the phone on its side", ", a pad on its side", ", a pad upright",
+                                         ", one of the system's", ", a page's, the app never having asked for the bar",
+                                         ", the same out of sight")],
+          ["320x44 320x44", "568x32 568x32", "1024x44 1024x44", "768x44 768x44", "its own", "320x44 320x44", "320x44 320x44"])
+    check("items with no space that grows stand from the left, and the app is not told of the space after them",
+          [got.get(k) for k in ("two items", "with a fixed space", "with one that grows", "none",
+                                "out of an archive, with one that grows", "a bar of the system's",
+                                "a page's, the app never having asked for the bar",
+                                "a bar never asked for, with an item of the app's", "the bar of a controller of the app's",
+                                "the bar of a page of the app's", "the bar of neither")],
+          ["2 and one more that grows", "3 and one more that grows", "3", "0", "3 that grows", "2", "3", "3", "3", "3", "2"])
+    check("up to iOS 18 UIKit stands the bar where it was, as high as it has it there",
+          (got.get("where UIKit puts the bar itself"), got.get("what fits where UIKit puts the bar itself")),
+          ("left to it", "UIKit's, in no view the era's"))
+    chrome = (ROOT / "ios32/GuestChrome.swift").read_text()
+    check("it is put in place with UIKit's other answers, and looked at again once the bar has its look",
+          ("        installWhatAToolbarHolds();\n        installTheBarsAtTheFoot();\n" in _part(src, "static void installEraUIKitDefaults(void) {"),
+           "            makeOpaque(nav.toolbar, of: nav)\n            Ios32Runtime.settleTheFoot(of: nav)\n" in chrome,
+           "if (g_bars_top <= 0) return;" in _part(foot, "static void installTheBarsAtTheFoot(void) {")), (True, True, True))
+    check("a page that is asked for its view keeps what it has at its foot",
+          "UIEdgeInsetsMake(insetKeptForABar(receiver), 0, insetOfTheFoot(vc), 0);" in
+          _part(src, "void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {"), True)
 
 
 _PICTURE_FILE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
