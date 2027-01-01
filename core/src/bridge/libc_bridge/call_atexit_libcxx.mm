@@ -105,27 +105,26 @@
             }
             return true;
         };
+        // The guest's own code counts the same two words wherever the calls
+        // were inlined, on other threads too, so they are counted at once.
+        auto counted = [&](uint32_t at, int32_t by) {
+            return __atomic_add_fetch(reinterpret_cast<int32_t*>(memory.host(at)), by, __ATOMIC_ACQ_REL);
+        };
         if (sym == "__ZNSt3__119__shared_weak_count12__add_sharedEv") {
             const uint32_t self = a.next();
-            memory.write<uint32_t>(self + 4, memory.read<uint32_t>(self + 4) + 1);
+            counted(self + 4, 1);
             return true;
         }
         if (sym == "__ZNSt3__119__shared_weak_count10__add_weakEv") {
             const uint32_t self = a.next();
-            memory.write<uint32_t>(self + 8, memory.read<uint32_t>(self + 8) + 1);
+            counted(self + 8, 1);
             return true;
         }
         if (sym == "__ZNSt3__119__shared_weak_count16__release_sharedEv") {
             const uint32_t self = a.next();
-            const int32_t left =
-                static_cast<int32_t>(memory.read<uint32_t>(self + 4)) - 1;
-            memory.write<uint32_t>(self + 4, static_cast<uint32_t>(left));
-            if (left == -1) {
+            if (counted(self + 4, -1) == -1) {
                 if (!virt(self, 2)) return false;   // __on_zero_shared
-                const int32_t w =
-                    static_cast<int32_t>(memory.read<uint32_t>(self + 8)) - 1;
-                memory.write<uint32_t>(self + 8, static_cast<uint32_t>(w));
-                if (w == -1 && !virt(self, 4)) return false;  // ...shared_weak
+                if (counted(self + 8, -1) == -1 && !virt(self, 4)) return false;  // ...shared_weak
                 ret32(cpu, 1);
             } else {
                 ret32(cpu, 0);
@@ -134,10 +133,7 @@
         }
         if (sym == "__ZNSt3__119__shared_weak_count14__release_weakEv") {
             const uint32_t self = a.next();
-            const int32_t left =
-                static_cast<int32_t>(memory.read<uint32_t>(self + 8)) - 1;
-            memory.write<uint32_t>(self + 8, static_cast<uint32_t>(left));
-            if (left == -1 && !virt(self, 4)) return false;
+            if (counted(self + 8, -1) == -1 && !virt(self, 4)) return false;
             return true;
         }
         if (sym == "__ZNSt3__119__shared_weak_countD2Ev" ||
@@ -156,13 +152,12 @@
         // the same reason it is above -- zero means one owner throughout.
         if (sym == "__ZNSt3__119__shared_weak_count4lockEv") {
             const uint32_t self = a.next();
-            const int32_t owners = static_cast<int32_t>(memory.read<uint32_t>(self + 4));
-            if (owners == -1) {
-                ret32(cpu, 0);
-            } else {
-                memory.write<uint32_t>(self + 4, static_cast<uint32_t>(owners + 1));
-                ret32(cpu, self);
+            auto* owners = reinterpret_cast<int32_t*>(memory.host(self + 4));
+            int32_t were = __atomic_load_n(owners, __ATOMIC_ACQUIRE);
+            while (were != -1 && !__atomic_compare_exchange_n(owners, &were, were + 1, false,
+                                                              __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
             }
+            ret32(cpu, were == -1 ? 0 : self);
             return true;
         }
     }
@@ -175,9 +170,8 @@
         sym == "__ZNSt3__114__shared_countD1Ev") {
         const uint32_t self = a.next();
         if (sym != "__ZNSt3__114__shared_count16__release_sharedEv") return true;
-        const int32_t left =
-            static_cast<int32_t>(memory.read<uint32_t>(self + 4)) - 1;
-        memory.write<uint32_t>(self + 4, static_cast<uint32_t>(left));
+        const int32_t left = __atomic_add_fetch(reinterpret_cast<int32_t*>(memory.host(self + 4)), -1,
+                                                __ATOMIC_ACQ_REL);
         if (left == -1) {
             // __on_zero_shared, the guest's own third slot. The same reading
             // as the pair above: two destructors and then the hook.

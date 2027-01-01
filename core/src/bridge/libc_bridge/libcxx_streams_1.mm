@@ -1153,7 +1153,7 @@ bool LibcBridge::libcxxStreams(const std::string& sym, Interpreter& interpreter,
     }
     if (sym == "__ZNSt3__114__shared_count12__add_sharedEv") {
         const uint32_t self = a.next();
-        put(self, 4, word(self, 4) + 1);
+        __atomic_add_fetch(reinterpret_cast<uint32_t*>(memory.host(self + 4)), 1, __ATOMIC_ACQ_REL);
         return true;
     }
 
