@@ -10196,7 +10196,7 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
         # _SEARCH_SCREEN_DRIVER, _SEARCH_BAR_PARTS_DRIVER, _CONTROL_PARTS_DRIVER).
         for alone in ("installThePlaceOfABarsPage(void)", "installTheWatchOnTheSafeArea(void)", "installTheSearchBarsDelegate(void)",
                       "installTheSearchBarsParts(void)", "installTheBarsParts(Class bar)", "installTheErasDots(void)",
-                      "installTheErasSegments(void)"):
+                      "installTheErasSegments(void)", "installTheLookOfALaterBar(void)"):
             section = section.replace(cut(f"static void {alone} {{"), f"static void {alone.replace(' bar)', ')')} {{}}\n")
         parts = read_source("core/src/bridge/objc_bridge/control_parts.mm")
         section = (cut("static char kIos32SlotInABar,", "\n") + cut("static NSNumber* ios32SlotOf(UIView* v) {", "}\n") +
@@ -11537,6 +11537,96 @@ def check_a_window_let_go_of_goes_with_its_controllers() -> None:
            got.get("one still held at the end of the turn, with a view's controller")),
           ("released willGo gone hidden later -window -view; 0 listed, key no",) * 2)
     check("one the guest shows again stays as it is", got.get("one the guest shows again"), "up; 1 listed, key no")
+
+
+_LATER_BAR_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_bar_that_comes_later_is_looked_at:
+// installTheLookOfALaterBar, cut from core/src/bridge/objc_bridge/call_guest.mm.
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <vector>
+struct ObjCBridge {
+    int looked = 0;
+    std::vector<void*> windows;
+    const std::vector<void*>& guestWindows() const { return windows; }
+    void settleGuestBarsSoon() { ++looked; }
+};
+static ObjCBridge* g_bridge;
+static IMP uikitsOwn(Class c, SEL s) { return method_getImplementation(class_getInstanceMethod(c, s)); }
+static void putInPlace(Class c, SEL s, IMP now) {
+    Method m = class_getInstanceMethod(c, s);
+    if (!class_addMethod(c, s, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
+}
+//@@CUT@@
+// A tool has no window, so a view says which it is in, while it is told and at no other time.
+static id g_in;
+static UIView* ofAClassOfItsOwn(Class of) {
+    Class const mine = objc_allocateClassPair(of, [@"Its" stringByAppendingString:NSStringFromClass(of)].UTF8String, 0);
+    class_addMethod(mine, @selector(window), imp_implementationWithBlock(^id(id) { return g_in; }), "@@:");
+    objc_registerClassPair(mine);
+    return [[mine alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
+}
+int main() {
+    @autoreleasepool {
+        static int uikits = 0;
+        SEL const moved = @selector(didMoveToWindow);
+        for (Class bar : {UINavigationBar.class, UIToolbar.class, UITabBar.class, UISearchBar.class}) {
+            IMP const was = uikitsOwn(bar, moved);
+            putInPlace(bar, moved, imp_implementationWithBlock(^(id self) { ++uikits; (void)was; }));
+        }
+        installTheLookOfALaterBar();
+        NSObject *const guests = [NSObject new], *const launchers = [NSObject new];
+        ObjCBridge bridge;
+        bridge.windows = {(void*)guests};
+        for (Class of : {UINavigationBar.class, UIToolbar.class, UITabBar.class, UISearchBar.class, UIView.class}) {
+            UIView* const bar = ofAClassOfItsOwn(of);
+            auto comes = [&](id in, bool running = true, bool main = true) {
+                g_in = in;
+                g_bridge = running ? &bridge : nullptr;
+                bridge.looked = uikits = 0;
+                if (main) {
+                    [bar didMoveToWindow];
+                } else {
+                    dispatch_semaphore_t const done = dispatch_semaphore_create(0);
+                    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                        [bar didMoveToWindow];
+                        dispatch_semaphore_signal(done);
+                    });
+                    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+                }
+                g_in = nil;
+                return [NSString stringWithFormat:@"%d of %d", bridge.looked, uikits];
+            };
+            printf("%s: %s, out %s, the launcher's %s, no guest %s, off the main thread %s\n", class_getName(of),
+                   comes(guests).UTF8String, comes(nil).UTF8String, comes(launchers).UTF8String,
+                   comes(guests, false).UTF8String, comes(guests, true, false).UTF8String);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_bar_that_comes_later_is_looked_at() -> None:
+    """A bar the app made, and puts into its window later, is given the look the others have.
+
+    The launcher looks at the bars in the guest's windows as one is made and as one is dressed. A game made the page
+    for its web pages as it started, and the bar had no ground when it came: its buttons lay on the game.
+    """
+    print("\na bar that comes into a window later is looked at")
+    calls = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    at = calls.index("static void installTheLookOfALaterBar(void) {")
+    error, answers = _catalyst_run(_LATER_BAR_DRIVER.replace("//@@CUT@@", calls[at:calls.index("\n}\n", at) + 3]), "later_bar")
+    check("the driver runs", error, "")
+    said = dict(answers)
+    check("a bar of any kind is, as it comes into a window of the guest's and nowhere else, on the main thread",
+          [said.get(k) for k in ("UINavigationBar", "UIToolbar", "UITabBar", "UISearchBar")],
+          ["1 of 1, out 0 of 1, the launcher's 0 of 1, no guest 0 of 1, off the main thread 0 of 1"] * 4)
+    check("...and no other view", said.get("UIView"),
+          "0 of 0, out 0 of 0, the launcher's 0 of 0, no guest 0 of 0, off the main thread 0 of 0")
+    check("it is put in with the era's other hooks", "        installTheLookOfALaterBar();\n" in calls, True)
 
 
 _SAFE_AREA_TAKEN_BACK_DRIVER = r"""// Written by tests/checks/objc_standins.py,

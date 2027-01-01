@@ -2246,6 +2246,12 @@ parts it is told of (`standOnItsGround`; "The parts of a control"), but not wher
 buttons at the end of a navigation bar: with a `-drawRect:` that draws nothing, or a
 style of -1, which a toolbar answers as 7.
 
+The launcher gives all this to the bars in the guest's windows, and looks when a bar is
+made or dressed. A game makes the page for its web pages as it starts and puts it into
+the window when it is wanted: its bar was in no window at the one moment and not looked
+at in the other, and five buttons lay on the game. So it looks also as a bar comes into
+one of the guest's windows (`installTheLookOfALaterBar`).
+
 ### The colour of a segmented control
 
 Since iOS 13 the chosen segment is a white plate and the words are black, whatever

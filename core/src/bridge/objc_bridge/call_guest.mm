@@ -1738,6 +1738,22 @@ static void installTheBarsParts(Class bar) {
     }));
 }
 
+// A bar with the page it is on that an app made ready and put into a window later. The launcher looks at the
+// bars in the windows as one is made or dressed (ObjCBridge::settleGuestChrome), and that one was in none.
+static void installTheLookOfALaterBar(void) {
+    SEL const moved = @selector(didMoveToWindow);
+    for (Class bar : {[UINavigationBar class], [UIToolbar class], [UITabBar class], [UISearchBar class]}) {
+        IMP const own = uikitsOwn(bar, moved);
+        putInPlace(bar, moved, imp_implementationWithBlock(^(UIView* self) {
+            ((void (*)(id, SEL))own)(self, moved);
+            ObjCBridge* const b = [NSThread isMainThread] ? g_bridge : nullptr;
+            if (!b) return;
+            const auto& windows = b->guestWindows();
+            if (std::find(windows.begin(), windows.end(), (void*)self.window) != windows.end()) b->settleGuestBarsSoon();
+        }));
+    }
+}
+
 // The app's page controls have the dots it knew: see Ios32SettleTheDots.
 static void installTheErasDots(void) {
     Class const pages = [UIPageControl class];
@@ -1909,6 +1925,7 @@ static void installEraUIKitDefaults(void) {
         installTheSearchBarsDelegate();
         installTheSearchBarsParts();
         for (Class bar : {[UINavigationBar class], [UIToolbar class], [UITabBar class]}) installTheBarsParts(bar);
+        installTheLookOfALaterBar();
         installTheErasDots();
         installTheErasSegments();
         installTheErasButtons();
