@@ -3828,10 +3828,10 @@ def check_the_compat_survey() -> None:
     body = crawler[crawler.index("private static let destructive = try! NSRegularExpression("):]
     body = body[:body.index("options:")]
     body = "\n".join(line.split("//")[0] for line in body.splitlines())
-    destructive = re.compile("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body)), re.I)
+    destructive = re.compile("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body)).replace("\\\\", "\\"), re.I)
     stops = ["終了", "ゲームを終了", "出る", "Quit", "Exit Game", "Decline", "DISAGREE",
-             "I Disagree", "Don't Agree", "同意しない", "購入する"]
-    goes = ["編集終了", "Exit Tutorial", "外に出る", "Agree", "I Agree", "同意する", "OK",
+             "I Disagree", "Don't Agree", "同意しない", "購入する", "Forgot your password?", "忘れた？"]
+    goes = ["Forgotten Hills", "忘れた森", "編集終了", "Exit Tutorial", "外に出る", "Agree", "I Agree", "同意する", "OK",
             "Decline All", "Start"]
     check("...nor what quits the app, a terms alert's Decline among them",
           ([s for s in stops if not destructive.search(s)],
