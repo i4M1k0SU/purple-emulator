@@ -186,7 +186,7 @@ uint32_t LibcBridge::sjljPersonality(GuestMemory& memory, ObjCBridge& objc,
     }
     const uint32_t thrown_type =
         cxx ? memory.read<uint32_t>(exc - kCxaHeaderSize + kCxaExceptionType) : 0;
-    const uint32_t thrown_object = exc + kUnwindExcSize;
+    const uint32_t thrown_object = cxx ? thrownObject(memory, exc) : exc + kUnwindExcSize;
     if (cxx) lookUpRtti(objc);
     const uint32_t thrown_handle =
         cxx ? 0 : memory.read<uint32_t>(exc + kObjcExcObject);

@@ -813,6 +813,7 @@ std::string eraUIKitSoundFile(const std::string& name, const std::string& type) 
 #include "libc_bridge/entry_table.mm"
 
 #include "libc_bridge/standard_streams_tls.mm"
+#include "libc_bridge/held_exceptions.mm"
 
 bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
                       ObjCBridge& objc, std::string* err, uint16_t entry) {

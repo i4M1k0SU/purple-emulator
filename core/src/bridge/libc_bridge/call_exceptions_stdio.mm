@@ -207,23 +207,7 @@
                 // it alive, which is the whole point of the sign.
                 const int32_t now = count < 0 ? count + 1 : count - 1;
                 memory.write<uint32_t>(count_at, static_cast<uint32_t>(now));
-                // An exception an exception_ptr still holds outlives the
-                // handler; the last exception_ptr destroys it instead.
-                if (count > 0 && now == 0 &&
-                    !exception_ptr_refs_.count(exc + kUnwindExcSize)) {
-                    const uint32_t obj = exc + kUnwindExcSize;
-                    const uint32_t dtor = memory.read<uint32_t>(header + kCxaDestructor);
-                    if (dtor) {
-                        std::string why;
-                        if (!objc.callGuestPointer(dtor, {obj}, {}, nullptr, &why)) {
-                            if (err)
-                                *err = "guest exception destructor did not run: " +
-                                       why;
-                            return false;
-                        }
-                    }
-                    heap_.free(header);
-                }
+                if (count > 0 && now == 0 && !endException(exc, objc, err)) return false;
             }
         }
         ret32(cpu, 0);

@@ -754,6 +754,19 @@ public:
     bool raiseHostObjCException(uint32_t obj, Interpreter& interpreter,
                                 ObjCBridge& objc, std::string* err);
 
+    // C++ exceptions as an exception_ptr holds them, and as <future>'s calls
+    // do, whose states hold one in a value's place: a std::future_error made
+    // and not thrown, its one reference the caller's; another reference; a
+    // throw of one, which takes the caller's; a reference the less; and the
+    // end of one its last handler has left. For who has the section.
+    uint32_t holdFutureError(uint32_t code, Interpreter& interpreter, ObjCBridge& objc,
+                             std::string* err);
+    void holdException(uint32_t obj) { ++exception_ptr_refs_[obj]; }
+    bool throwHeldException(uint32_t obj, Interpreter& interpreter, ObjCBridge& objc,
+                            std::string* err);
+    bool releaseException(uint32_t obj, ObjCBridge& objc, std::string* err);
+    bool endException(uint32_t exc, ObjCBridge& objc, std::string* err);
+
     // An exception raised in a nested run whose handler is out here. Asked
     // wherever a framework call that re-entered the guest returns, because
     // that is the first moment the outer run's stack is the live one again.

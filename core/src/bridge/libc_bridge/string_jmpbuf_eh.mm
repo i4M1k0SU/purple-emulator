@@ -624,6 +624,10 @@ constexpr uint32_t kCxaNextException = 16;
 // The whole prefix an allocation carries: the bookkeeping and then the
 // _Unwind_Exception, with the thrown object after both.
 constexpr uint32_t kCxaPrefixSize = kCxaHeaderSize + kUnwindExcSize;
+// The first of those five, in an exception that is an exception_ptr's object
+// thrown again: the object, which is not behind this header then but behind
+// its own. Zero in every other. See LibcBridge::throwHeldException.
+constexpr uint32_t kCxaPrimary = 24;
 // The C++ runtime's throw and failed-cast entry points, by name, for the
 // shims that raise from inside the chain. Named out here rather than spelled
 // at the call: an entry name the chain spells is one kLibcEntry must let in no
@@ -685,4 +689,11 @@ inline bool foreignException(GuestMemory& memory, uint32_t exc) {
     return exc && memory.regionEnd(exc) >= static_cast<uint64_t>(exc) + kObjcExcSize &&
            memory.read<uint32_t>(exc + kUnwindExcClass) == kObjcExcClassLo &&
            memory.read<uint32_t>(exc + kUnwindExcClass + 4) == kObjcExcClassHi;
+}
+
+// What the C++ exception at `exc` threw: the object after it, or the one of an
+// exception_ptr that it throws again.
+inline uint32_t thrownObject(GuestMemory& memory, uint32_t exc) {
+    const uint32_t primary = memory.read<uint32_t>(exc - kCxaHeaderSize + kCxaPrimary);
+    return primary ? primary : exc + kUnwindExcSize;
 }

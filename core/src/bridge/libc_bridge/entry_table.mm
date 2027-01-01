@@ -595,6 +595,7 @@ constexpr LibcEntry kLibcEntry[] = {
     {"__ZNKSt15basic_streambufIwSt11char_traitsIwEE5pbaseEv", 169},
     {"__ZNKSt15basic_stringbufIcSt11char_traitsIcESaIcEE3strEv", 169},
     {"__ZNKSt15basic_stringbufIwSt11char_traitsIwESaIwEE3strEv", 169},
+    {"__ZNKSt16nested_exception14rethrow_nestedEv", 169},
     {"__ZNKSt18basic_stringstreamIcSt11char_traitsIcESaIcEE3strEv", 169},
     {"__ZNKSt18basic_stringstreamIwSt11char_traitsIwESaIwEE3strEv", 169},
     {"__ZNKSt18basic_stringstreamIwSt11char_traitsIwESaIwEE5rdbufEv", 169},
