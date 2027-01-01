@@ -888,6 +888,10 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_parts_changed.m` (device), `fw.changed.*`: what becomes of a page control's dots,
   the segments of a segmented control, a picker's parts, a progress view's pictures and the
   ground of a navigation controller's two bars as an app changes them.
+- `cases/fw_segment_colour.m` (device), `fw.segcolour.*`: what the tint an app gives a segmented
+  control colours, read out of a picture of it: the ground and the word of the chosen segment and
+  of another, by the style, in bars of several colours, in a tinted view, for light colours and
+  with words' colours and a picture given too; and what it answers for its style.
 - `cases/fw_segment_words.m` (behaviour), `fw.segwords.*`: where the word or the picture of
   each segment lies before a segmented control is laid out, as its own `-layoutSubviews`
   returns in a subclass's, and after the next layout (docs/uikit.md, "The parts of a control").

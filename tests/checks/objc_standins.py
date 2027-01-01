@@ -5738,6 +5738,22 @@ static const char* colours(UIPageControl* control) {
     }
     return [all componentsJoinedByString:@" "].UTF8String;
 }
+static const char* spelt(UIColor* c) {
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (!c) return "none";
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    return [NSString stringWithFormat:@"%.2g.%.2g.%.2g%s", r, g, b, a < 1 ? "~" : ""].UTF8String;
+}
+// What UIKit has of a segmented control: its ground, the chosen one's plate, the words, the chosen word.
+static const char* colours(UISegmentedControl* control) {
+    g_colouring_segments = true;
+    NSString* const said = [NSString stringWithFormat:@"%s %s %s %s", spelt(control.backgroundColor), spelt(control.selectedSegmentTintColor),
+                                     spelt([control titleTextAttributesForState:UIControlStateNormal][NSForegroundColorAttributeName]),
+                                     spelt([control titleTextAttributesForState:UIControlStateSelected][NSForegroundColorAttributeName])];
+    g_colouring_segments = false;
+    return said.UTF8String;
+}
+
 // A pass as iOS 16's can be: as the control's own layout returns, its segments wait for none any
 // more and have had none.
 static void segmentsAreTakenByThePass(void) {
@@ -5762,6 +5778,22 @@ static void segmentsAreTakenByThePass(void) {
         }
     }));
 }
+// As UIKit has it once an app has given every control something by +appearance: what comes to the
+// setter of one is noted as the app's word for that one.
+static int g_noted = 0;
+static void whatComesToASetterIsNoted(void) {
+    Class const segments = UISegmentedControl.class;
+    SEL const words = @selector(setTitleTextAttributes:forState:), ground = @selector(setBackgroundColor:);
+    IMP const writes = class_getMethodImplementation(segments, words), gives = class_getMethodImplementation(segments, ground);
+    class_replaceMethod(segments, words, imp_implementationWithBlock(^(id v, NSDictionary* now, UIControlState state) {
+        ++g_noted;
+        ((void (*)(id, SEL, id, UIControlState))writes)(v, words, now, state);
+    }), method_getTypeEncoding(class_getInstanceMethod(segments, words)));
+    class_replaceMethod(segments, ground, imp_implementationWithBlock(^(id v, UIColor* now) {
+        ++g_noted;
+        ((void (*)(id, SEL, id))gives)(v, ground, now);
+    }), method_getTypeEncoding(class_getInstanceMethod(segments, ground)));
+}
 static void run() {
     installTheBarsParts(UINavigationBar.class);
     installTheBarsParts(UIToolbar.class);
@@ -5769,6 +5801,7 @@ static void run() {
     installTheErasDots();
     segmentsAreTakenByThePass();
     installTheErasSegments();
+    whatComesToASetterIsNoted();
     UINavigationBar* bar = made();
     printf("a bar: %s | %s\n", told(bar), drawn(bar));
     printf("its ground is an image view with nothing in it: %d\n",
@@ -5910,6 +5943,87 @@ static void run() {
         [reads setNeedsLayout];
         [reads layoutIfNeeded];
         printf("...that asks for another as it begins: %s\n", g_deepest < 3 ? "one in the other" : "each in the last");
+    }
+    // The colours: told as what UIKit is given for the ground, the chosen one's plate and the words.
+    UIColor* const blue = [UIColor colorWithRed:0 green:0.2 blue:0.6 alpha:1];
+    UIColor* const red = [UIColor colorWithRed:0.6 green:0 blue:0 alpha:1];
+    auto const made_of = ^(NSInteger style, UIColor* tint) {
+        UISegmentedControl* const control = [[UISegmentedControl alloc] initWithItems:@[ @"One", @"Two" ]];
+        control.frame = CGRectMake(0, 0, 200, 30);
+        if (style) control.segmentedControlStyle = (UISegmentedControlStyle)style;
+        if (tint) control.tintColor = tint;
+        return control;
+    };
+    auto const laid = ^(UISegmentedControl* control, UIView* in) {
+        if (in && !control.superview) [in addSubview:control];
+        if (in && !in.superview) [page() addSubview:in];
+        [control layoutIfNeeded];
+        return colours(control);
+    };
+    if (@available(macCatalyst 26.0, *)) printf("a bar is of glass: 1\n");
+    for (NSNumber* sdk in @[ @4.3, @7.0 ]) {
+        g_sdk = sdk.doubleValue;
+        for (int style = 0; style < 5; ++style) {
+            printf("colours of %g, style %d, %ld: %s\n", g_sdk, style, (long)made_of(style, nil).segmentedControlStyle, laid(made_of(style, blue), page()));
+        }
+        printf("colours of %g, none given: %s\n", g_sdk, laid(made_of(2, nil), page()));
+        printf("colours of %g, white: %s\n", g_sdk, laid(made_of(2, UIColor.whiteColor), page()));
+        printf("colours of %g, seen through: %s\n", g_sdk, laid(made_of(2, [blue colorWithAlphaComponent:0]), page()));
+        UIView* const around = page();
+        around.tintColor = red;
+        printf("colours of %g, of the view around: %s\n", g_sdk, laid(made_of(2, nil), around));
+        UIToolbar *const plain = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)], *const black = [[UIToolbar alloc] initWithFrame:plain.frame],
+                  *const tinted = [[UIToolbar alloc] initWithFrame:plain.frame];
+        black.barStyle = UIBarStyleBlack;
+        tinted.tintColor = red;
+        printf("colours of %g, in a bar: %s\n", g_sdk, laid(made_of(2, nil), plain));
+        printf("colours of %g, in a black bar: %s\n", g_sdk, laid(made_of(2, nil), black));
+        printf("colours of %g, in a tinted bar: %s\n", g_sdk, laid(made_of(2, nil), tinted));
+        printf("colours of %g, in a tinted bar with its own: %s\n", g_sdk, laid(made_of(2, blue), tinted));
+        UISegmentedControl* const quiet = made_of(2, nil);
+        g_noted = 0;
+        quiet.tintColor = blue;
+        laid(quiet, page());
+        quiet.tintColor = nil;
+        laid(quiet, nil);
+        printf("colours of %g, noted as the app's: %d", g_sdk, g_noted);
+        [quiet setTitleTextAttributes:@{} forState:UIControlStateNormal];
+        quiet.backgroundColor = nil;
+        printf(" and %d\n", g_noted);
+        // What the app gives beside it, is told of it, and has once the tint is taken back.
+        UISegmentedControl* const its = made_of(2, nil);
+        its.backgroundColor = UIColor.greenColor;
+        [its setTitleTextAttributes:@{NSFontAttributeName : [UIFont systemFontOfSize:9]} forState:UIControlStateNormal];
+        laid(its, page());
+        its.tintColor = blue;
+        printf("colours of %g, given later: %s, told %s and %lu\n", g_sdk, laid(its, nil), spelt(its.backgroundColor), (unsigned long)[its titleTextAttributesForState:UIControlStateNormal].count);
+        its.backgroundColor = UIColor.yellowColor;
+        [its setTitleTextAttributes:@{NSForegroundColorAttributeName : UIColor.cyanColor} forState:UIControlStateNormal];
+        printf("colours of %g, with words and a ground of the app's: %s, told %s and %s\n", g_sdk, laid(its, nil), spelt(its.backgroundColor),
+               spelt([its titleTextAttributesForState:UIControlStateNormal][NSForegroundColorAttributeName]));
+        [its setTitleTextAttributes:nil forState:UIControlStateNormal];
+        its.tintColor = nil;
+        laid(its, nil);
+        its.backgroundColor = UIColor.redColor;
+        printf("colours of %g, taken back: %s\n", g_sdk, laid(its, nil));
+        for (int style = 0; style < 3; style += 2) {
+            UISegmentedControl* const written = made_of(style, nil);
+            laid(written, page());
+            [written setTitleTextAttributes:@{NSForegroundColorAttributeName : UIColor.whiteColor} forState:UIControlStateSelected];
+            printf("colours of %g, white words, style %d: %s\n", g_sdk, style, colours(written));
+            [written setTitleTextAttributes:nil forState:UIControlStateSelected];
+            printf("colours of %g, no more, style %d: %s\n", g_sdk, style, colours(written));
+        }
+        UISegmentedControl* const pictured = made_of(2, blue);
+        [pictured setBackgroundImage:[[UIImage alloc] init] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+        printf("colours of %g, with a picture: %s\n", g_sdk, laid(pictured, page()));
+        NSKeyedArchiver* const into = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+        [made_of(0, blue) encodeWithCoder:into];
+        [into encodeInteger:2 forKey:@"UISegmentedControlStyle"];
+        NSKeyedUnarchiver* const from = [[NSKeyedUnarchiver alloc] initForReadingFromData:into.encodedData error:nil];
+        from.requiresSecureCoding = NO;
+        UISegmentedControl* const read = [[UISegmentedControl alloc] initWithCoder:from];
+        printf("colours of %g, out of a nib: %ld, %s\n", g_sdk, (long)read.segmentedControlStyle, laid(read, page()));
     }
     g_sdk = 4.3;
     UIProgressView* const far = [[UIProgressView alloc] initWithFrame:CGRectMake(0, 0, 200, 9)];
@@ -6094,6 +6208,32 @@ def check_what_controls_are_made_of() -> None:
           [", ".join(["in the middle"] * 3), ", ".join(["elsewhere"] * 3)])
     check("...of a control that asks for its next layout as it begins one, too, and no deeper",
           said.get("...that asks for another as it begins"), "one in the other")
+    of = {sdk: {k.split(", ", 1)[1]: v for k, v in answers if k.startswith(f"colours of {sdk}, ")} for sdk in ("4.3", "7")}
+    nothing, barred, filled = "none none none none", "0.0.2.0.6 0.0.13.0.4 1.1.1 1.1.1", "none 0.0.2.0.6 0.0.2.0.6 1.1.1"
+    check("a tint colours a segmented control of before iOS 7 in the two styles for a bar, its ground with it, and a later one's chosen segment",
+          [[of[sdk].get(f"style {i}, {told}") for i, told in enumerate(tells)] for sdk, tells in (("4.3", "01234"), ("7", "55555"))],
+          [[nothing, nothing, barred, barred, nothing], [filled] * 5])
+    check("...in which white is written on in grey, or in black, and one of no strength is at its full in the first",
+          [of[sdk].get(k) for sdk in of for k in ("white", "seen through")],
+          ["1.1.1 0.67.0.67.0.67 0.73.0.73.0.73 1.1.1", barred, "none 1.1.1 1.1.1 0.0.0", "none 0.0.2.0.6~ 0.0.2.0.6~ 1.1.1"])
+    check("...the tint of the bar it is in where it has none, and black in a black one, and a later one's whatever is passed on to it",
+          [of[sdk].get(k) for sdk in of for k in ("in a tinted bar", "in a black bar", "of the view around")],
+          ["0.6.0.0 0.4.0.0 1.1.1 1.1.1", "0.0.0 0.27.0.27.0.27 0.53.0.53.0.53 1.1.1", nothing,
+           "none 0.6.0.0 0.6.0.0 " + ("0.6.0.0" if said.get("a bar is of glass") == "1" else "1.1.1"), nothing, "none 0.6.0.0 0.6.0.0 1.1.1"])
+    check("...its own before the bar's, out of a nib as well", [of["4.3"].get("in a tinted bar with its own"), of["4.3"].get("out of a nib"), of["7"].get("out of a nib")],
+          [barred, "2, " + barred, "5, " + filled])
+    check("one given none, or a picture, is as UIKit has it", [of[sdk].get(k) for sdk in of for k in ("none given", "in a bar", "with a picture")], [nothing] * 6)
+    plates = [[of[sdk].get(f"{k}, style {i}") for i in (0, 2)] for sdk in of for k in ("white words", "no more")]
+    check("...but for one whose words have a colour, which has the plate they were written on for as long",
+          [plates[0], plates[1], [" ".join((p or "").split(" ")[::3]) for p in plates[2]], plates[3]],
+          [["0.87.0.87.0.87 0.33.0.53.0.93 0.47.0.47.0.47 1.1.1", "0.47.0.6.0.67 0.31.0.4.0.45 1.1.1 1.1.1"], [nothing] * 2, ["none 1.1.1"] * 2, [nothing] * 2])
+    check("...and there it is the tint everyone has", [(p or "").split(" ")[1] not in ("none", "") for p in plates[2]], [True, True])
+    check("...and none of it is noted as the app's word for the one control, which would keep out what it gave to all",
+          [of[sdk].get("noted as the app's") for sdk in of], ["0 and 2"] * 2)
+    check("...and the app's words go before these, and it is told of its own",
+          [of[sdk].get(k) for sdk in of for k in ("given later", "with words and a ground of the app's", "taken back")],
+          [barred + ", told 0.1.0 and 1", "0.0.2.0.6 0.0.13.0.4 0.1.1 0.1.1, told 1.1.0 and 0.1.1", "1.0.0 none none none",
+           "0.1.0 0.0.2.0.6 0.0.2.0.6 1.1.1, told 0.1.0 and 1", "1.1.0 0.0.2.0.6 0.1.1 0.1.1, told 1.1.0 and 0.1.1", "1.0.0 none none none"])
     check("a progress view is two pictures", said.get("a progress view"), "picture, picture")
     check("a picker of before iOS 7 is a ground, three views a wheel and a frame, and more with a mark",
           [said.get(f"wheels of 4.3{marked}") for marked in ("", ", marked")],
