@@ -698,6 +698,12 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// looks at a guest's own turn of a view. See GuestChrome.turnToTheWindow.
 + (void)aViewWasShapedForItsWindow;
 
+/// The quarter turn the launcher gave a view its window kept, -1 or 1, and
+/// nought for one that has none: what the guest says of the view after that is
+/// of the upright window of its day. See ios32::aViewHasATurnOfOurs.
++ (void)setTurnOfOurs:(NSInteger)quarter on:(UIView*)view;
++ (NSInteger)turnOfOursOn:(UIView*)view;
+
 /// Runs `resize`, which makes `view` `size`, and leaves as it is what the guest
 /// has given that shape inside it. See ios32::resizeKeepingWhatFits.
 + (void)resize:(UIView *)view
@@ -708,6 +714,8 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// statement, then its plist's. Which landscape it is decides which way its
 /// window is turned back; see GuestChrome.resting.
 + (NSInteger)guestInterfaceOrientation;
+/// Whether the running guest has been turned with its device since its launch.
++ (BOOL)guestWasTurned;
 
 /// Whether a guest that has the landscape screen has set its status bar upright,
 /// in an app linked before iOS 6. That turned nothing on a device: the game stayed

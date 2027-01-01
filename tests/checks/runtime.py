@@ -2878,6 +2878,8 @@ _NIB_NOBODY_TURNED_DRIVER = r"""
 // bundle; each case below sets it.
 static double g_sdk = 4.0;
 static double guestLinkedSdkTold() { return g_sdk; }
+static id g_never_heard_of = nil;
+static bool itsWindowNeverHeardOf(const void* c) { return c == (const void*)g_never_heard_of; }
 
 //@@NEVER@@
 
@@ -2962,6 +2964,9 @@ int main() {
         c4.view = glView();
         [w4 addSubview:c4.view];
         ask("a GL view of a controller of the guest's straight in the window", 4.0, @[ w4 ]);
+        g_never_heard_of = c4;
+        ask("...which lay there before it was that one's", 4.0, @[ w4, c4 ]);
+        g_never_heard_of = nil;
         // A framework class that is not UIViewController itself.
         NibWindow* w5 = aWindow();
         UIViewController* inside = [[UIViewController alloc] init];
@@ -3049,7 +3054,7 @@ def check_a_plain_controller_turned_nothing_before_ios_6() -> None:
         return
     check("the nib's question counts a controller only where it could have turned what it holds",
           ("auto couldTurn = [sdk](id obj) {" in cut,
-           "!aControllerUIKitNeverTurned([obj class] == [UIViewController class], sdk);" in cut,
+           "!aControllerUIKitNeverTurned([obj class] == [UIViewController class], sdk) &&" in cut,
            "const double sdk = guestLinkedSdkTold();" in cut,
            cut.count("couldTurn("), "isKindOfClass:UIViewController.class]) return false;" in cut),
           (True, True, True, 3, False))
@@ -3095,6 +3100,7 @@ def check_a_plain_controller_turned_nothing_before_ios_6() -> None:
               f"a root of the guest's class whose view is the GL view, SDK 4: {left}",
               f"a controller of the guest's beside a plain root, SDK 4: {left}",
               f"a GL view of a controller of the guest's straight in the window, SDK 4: {left}",
+              f"...which lay there before it was that one's, SDK 4: {turns}",
               f"a navigation controller of UIKit's as the root, SDK 4: {left}",
               f"a plain root with no GL view, SDK 4: {left}",
               f"with IOS32_PLAIN_CONTROLLER_UPRIGHT=0, a plain root whose view is the GL view, SDK 4: {left}",
@@ -3697,7 +3703,8 @@ def check_a_landscape_only_controller_without_a_plist_is_held_sideways() -> None
     helper = gr[gr.index("static bool guestDeclaresNoOrientation(NSString* directory) {"):]
     helper = helper[:helper.index("\n}\n")]
     check("no orientation is no supported array (or all four), and a launch orientation absent or Portrait",
-          ("if (named && !guestOrientationArraySaysNothing(named)) return false;" in helper,
+          ("if (named && !guestOrientationArraySaysNothing(named) && guestOrientationArrayNamesALandscape(named))\n"
+           "        return false;" in helper,
            "return !launch || ([launch isKindOfClass:NSString.class] &&" in helper,
            '[launch isEqualToString:@"UIInterfaceOrientationPortrait"]);' in helper),
           (True, True, True))
@@ -3705,9 +3712,10 @@ def check_a_landscape_only_controller_without_a_plist_is_held_sideways() -> None
     arm = arm[:arm.index("    if (![self guestTurnsItself]) return;")]
     asker = gr[gr.index("static long landscapeOfAControllerThatRefusesPortrait(UIViewController* vc, SEL asks) {"):]
     asker = asker[:asker.index("\n}\n")]
-    check("...asked of a pre-6 root controller with no GL view beside it, portrait refused and a landscape accepted",
+    check("...asked of a pre-6 root controller, a GL view beside it or none, portrait refused and a landscape accepted",
           ("guestLinkedBefore(g_session->app.directory, 6.0)" in arm,
-           "guestGLViewBesideTheController(vc))\n            return notHeldSideways();" in arm,
+           "if (![vc respondsToSelector:asks]) return notHeldSideways();" in arm
+           and "guestGLViewBesideTheController" not in arm,
            "const bool upright = accepts(UIInterfaceOrientationPortrait) ||" in asker,
            # LandscapeLeft first, as the device asked. The right was asked first.
            "const bool left = !upright && accepts(UIInterfaceOrientationLandscapeLeft);\n"
@@ -3725,7 +3733,7 @@ def check_a_landscape_only_controller_without_a_plist_is_held_sideways() -> None
     # Before: `if (gl(vc.viewIfLoaded, 0)) return;` stood between the GL view
     # beside the controller and the four questions, and asked the backend
     # whether the layer had storage.
-    beside = "guestGLViewBesideTheController(vc))\n            return notHeldSideways();"
+    beside = "if (![vc respondsToSelector:asks]) return notHeldSideways();"
     asked = arm[arm.index(beside):]
     asked = asked[:asked.index("const long landscape = ")]
     code = "\n".join(line for line in asked.splitlines()
@@ -4797,7 +4805,8 @@ def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> No
     hook = hook[:hook.index("\n}\n")]
     arm = rt[rt.index("const auto notHeldSideways = [] { ios32::forgetTheTurnOnItsWay(); };"):]
     check("the landscape of one that names nothing is what its controller takes for portrait, during the launch alone",
-          (fn.index("long now = ios32::hostInterfaceOrientation();")
+          (fn.index("if (guess && !unnamed && guestGLViewBesideTheController(vc)) return;")
+           < fn.index("long now = ios32::hostInterfaceOrientation();")
            < fn.index("    if (!unnamed && now != UIInterfaceOrientationLandscapeLeft &&\n")
            < fn.index("if (!turn.held()) return;")
            < fn.index("        if (unnamed) {\n")

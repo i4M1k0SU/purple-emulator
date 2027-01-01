@@ -129,6 +129,13 @@
     ios32::aViewWasShapedForItsWindow();
 }
 
++ (void)setTurnOfOurs:(NSInteger)quarter on:(UIView*)view {
+    ios32::aViewHasATurnOfOurs((__bridge void*)view, (int)quarter);
+}
++ (NSInteger)turnOfOursOn:(UIView*)view {
+    return ios32::theTurnOfOursOn((__bridge void*)view);
+}
+
 + (void)resize:(UIView*)view to:(CGSize)size keepingWhatFits:(NS_NOESCAPE void (^)(void))resize {
     ios32::resizeKeepingWhatFits((__bridge void*)view, size.width, size.height, [&] { resize(); });
 }
@@ -737,6 +744,7 @@ static char kAutorotatesAnswer;
         return v && *v == '0';
     }();
     if (off) return YES;
+    if (ios32::itsWindowNeverHeardOf((__bridge const void*)controller)) return NO;
     const bool root = window.rootViewController == controller;
     const bool adopted = root && ios32::isARootTheLauncherAdopted(
                                      (__bridge const void*)window,
@@ -1010,9 +1018,10 @@ static char kAutorotatesAnswer;
     // landscape, had its 1024x768 menu come up in the upright window with its
     // right-hand quarter off the edge and white below it. It gets the
     // landscape screen, as an app UIKit turned does, and the host is turned
-    // to the landscape it accepts. Not where the app draws with a GL view of
-    // its own beside the controller: that one turns its own picture, and
-    // nothing here says which way.
+    // to the landscape it accepts. A GL view of the window's own beside the
+    // controller changes nothing in that: on an iPhone 5 the controller is
+    // asked and turned all the same and the GL view stays as it was on the glass
+    // (fw.asked.gl), which GuestTransition.keepFurnitureToTheGlass does here.
     //
     // Nor once it has said a landscape itself and been laid out for it in the
     // upright screen. A baseball game sets the bar to LandscapeRight as it
@@ -1033,8 +1042,7 @@ static char kAutorotatesAnswer;
         // into its window, which was the scene's to come: see
         // onGuestControllerViewInItsWindow.
         const auto notHeldSideways = [] { ios32::forgetTheTurnOnItsWay(); };
-        if (![vc respondsToSelector:asks] || guestGLViewBesideTheController(vc))
-            return notHeldSideways();
+        if (![vc respondsToSelector:asks]) return notHeldSideways();
         // And where the controller's own interface is drawn with GL, the
         // same. For a while it was not: a GL view that had made its storage
         // already was taken for one that had measured itself for good, after

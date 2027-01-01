@@ -1902,7 +1902,8 @@
         if (embedded_ && !stret && (one_controller_turned_ || screenFollowsOrientation()) &&
             (strcmp(sel_name, "setFrame:") == 0 || strcmp(sel_name, "setCenter:") == 0 ||
              strcmp(sel_name, "setTransform:") == 0) &&
-            classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UIView")) &&
+            (super || !guestImplements((void*)receiver, sel_name))) {
             const int stacked = sel_name[3] == 'C' ? 0 : sel_name[3] == 'F' ? 2 : 4;
             const uint32_t at = cpu.sp();
             if (memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4 * stacked) {
@@ -1920,6 +1921,27 @@
                         memcpy(&word, &words[2 + i], 4);
                         memory_.write<uint32_t>(at + 4 * i, word);
                     }
+                }
+            }
+        }
+        // And the transform the guest gives the layer of a view this side has
+        // turned. See transformUnderATurnOfOurs.
+        if (embedded_ && !stret &&
+            (strcmp(sel_name, "setTransform:") == 0 || strcmp(sel_name, "setAffineTransform:") == 0) &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("CALayer")) &&
+            (super || !guestImplements((void*)receiver, sel_name))) {
+            const int floats = sel_name[3] == 'A' ? 6 : 16;
+            const uint32_t at = cpu.sp();
+            if (memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4 * (floats - 2)) {
+                float words[16];
+                memcpy(words, &cpu.r[2], 8);
+                for (int i = 2; i < floats; ++i) {
+                    const uint32_t word = memory_.read<uint32_t>(at + 4 * (i - 2));
+                    memcpy(&words[i], &word, 4);
+                }
+                if (transformUnderATurnOfOurs((void*)receiver, words, floats, true)) {
+                    memcpy(&cpu.r[2], words, 8);
+                    memory_.writeBytes(at, &words[2], 4 * (floats - 2));
                 }
             }
         }

@@ -134,6 +134,11 @@ static bool guestOrientationArraySaysNothing(NSArray* a) {
     return named == 4;
 }
 
+static bool guestOrientationArrayNamesALandscape(NSArray* a) {
+    return [a containsObject:@"UIInterfaceOrientationLandscapeLeft"] ||
+           [a containsObject:@"UIInterfaceOrientationLandscapeRight"];
+}
+
 // What the supported array names, as a UIInterfaceOrientationMask, and
 // nought for a bundle with no array. The array as it is written: an array of
 // all four is all four here, and what that means is the caller's to say.
@@ -568,11 +573,17 @@ static bool guestLandscapeIsAGuess(NSString* directory) {
 // A guest can name all four, with a controller that sets its own view and its
 // EAGLView to 1024x768 and then accepts the two landscapes alone; in the
 // upright window its menu ran off the right-hand edge.
+//
+// Nor does an array that names portraits alone: an app linked before iOS 6 with
+// one is turned for a controller that refuses portrait as one without it is, on
+// an iPhone 5 (fw.asked.shown in tools/devprobe). What is asked of one linked
+// later is for the caller, which asks only of those.
 static bool guestDeclaresNoOrientation(NSString* directory) {
     NSString* path = [directory stringByAppendingPathComponent:@"Info.plist"];
     NSDictionary* d = [NSDictionary dictionaryWithContentsOfFile:path];
     NSArray* named = guestSupportedOrientations(d);
-    if (named && !guestOrientationArraySaysNothing(named)) return false;
+    if (named && !guestOrientationArraySaysNothing(named) && guestOrientationArrayNamesALandscape(named))
+        return false;
     id launch = guestLaunchOrientation(d);
     return !launch || ([launch isKindOfClass:NSString.class] &&
                        [launch isEqualToString:@"UIInterfaceOrientationPortrait"]);

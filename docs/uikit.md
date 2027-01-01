@@ -1887,8 +1887,10 @@ two thirds of the screen's width, its lower third cut off
 
 An app whose GL view lies straight in the window, beside a controller with
 nothing to show, turns its own world and is given an upright screen
-(`guestGLViewBesideTheController`). A controller whose own view draws with GL
-has something to show: the main nib of one game holds an EAGLView it never
+(`guestGLViewBesideTheController`) -- where its plist names a landscape. One that
+names none is turned for its controller like any other, and the GL view stays where
+it was on the glass: see "An app that names no orientation" below. A controller whose
+own view draws with GL has something to show: the main nib of one game holds an EAGLView it never
 makes a surface for, under its controller's. A GL view in front of the
 controller's is the one that counts whatever that one has: a game puts its
 controllers' pages into the window and brings its GL view to the front of them.
@@ -2031,11 +2033,14 @@ pixels a point. So such a view is made the window's own there, level
 plist named the landscape, and a root controller's as well as one put straight
 into the window.
 
-An app that names no orientation, or all four, began upright, and UIKit asked
+An app that names no orientation, or all four, or portraits alone in
+`UISupportedInterfaceOrientations`, began upright, and UIKit asked
 its first controller for that. One that refused was asked for the landscapes,
 LandscapeLeft first, and its view was turned to the first it took there and
 then, with the device upright (`fw.turned.only3.gl` and `.only4.gl` of a bundle
-that names all four, or nothing). The same is done here
+that names all four, or nothing; `fw.asked.shown` of one that names portrait). A GL
+view that lay in the window beside the controller's changed nothing in that
+(`fw.asked.gl`). The same is done here
 (`aViewIsTurnedUnlessItTakesPortrait`): the guest is told that landscape from
 then on, and the settle that holds such an app sideways gives it the screen.
 Turned only as the window was shown, the view of a game that makes its GL view
@@ -2436,6 +2441,37 @@ another's is told nothing (`itsViewIsAnothers`).
 
 A view given to the second when it is in the window already was turned for the
 first, and the second hears nothing of that turn (`aLaterControllerHasItsView`).
+On the iPhone 5 the first was asked and told of every later turn of the device as
+well, the view turned with it, and the second of none (`fw.asked.passed`); here it is
+the second that is, and the view is turned the same.
+
+## A controller whose view was in the window first
+
+An app can put a view into its window and make it a controller's after that: in
+the controller's own `-loadView`, with `-setView:`, or in its main nib, where the
+outlet is set when the view lies in the nib's window already. An iPhone 5 learns of a
+controller as a view of a controller's goes into a window, and at no other time
+(`fw.asked.own`, `.early`, `.given` and `.nib`, `tools/devprobe/cases/fw_asked_last.m`,
+in a bundle linked against 4.3). Such a controller heard nothing at all: no
+`-viewWillAppear:`, no question about the orientation, at the launch or at any turn of
+the device after it, and the window and the bar stayed upright. Put in once more, as its
+controller's or from further down in the window, it was no different (`.own`, `.moved`);
+taken out and put in again it was an ordinary one from there on (`.back`).
+
+Here it was asked about every orientation as the app was launched, and turned with the
+device. A game whose `-loadView` puts its GL view into the window draws its world for the
+last orientation it was asked about, and was upside down.
+
+So a view that is in a window as it becomes a controller's is marked
+(`aControllerIsGivenAView`, from the replaced `-setView:`), until it is taken out or its
+controller is made the window's root, and a controller with such a view is passed over
+by all that looks for the controller of a window (`itsWindowNeverHeardOf`): it is asked
+nothing and turned by nothing, and the launcher makes no root of it. This is for an app
+linked before iOS 6. `IOS32_VIEW_IN_BEFORE=0` treats it as any other.
+
+One small thing is not followed: asked what its `interfaceOrientation` is, such a
+controller answers the landscape it accepts first, and on the iPhone 5 the one the
+device was held in.
 
 ## A controller inside another's view
 
@@ -3308,6 +3344,27 @@ picture is the app's own artwork, often its launch image again, and is
 turned for the guest's own word that turned the host where there is one,
 then for the plist's landscape, then for the landscape the guest is told
 (`GuestTransition.artworkTurn`).
+
+That is as the app is launched. The device turned a controller's view and left the rest
+of the window where it was on the glass (`fw.asked.gl` and `.any`,
+`tools/devprobe/cases/fw_asked_last.m`, on an iPhone 5), so once the app has been turned
+with the device the turn of what its window kept is that of the landscape it is in now,
+and in the upright window it has none (`GuestTransition.keepFurnitureToTheGlass`). It kept
+the first one: a game with its GL view straight in the window, which turns its own world
+by what its controller is told, was upside down in the other landscape and lay on its side
+once it was upright again. The log says "the ... its window kept is turned half round" or
+"upright again".
+
+That turn is this side's, and the app knows nothing of it. What it gives the view, or the
+view's layer, after that is meant for the upright window, where the view stood level: its
+`-setTransform:` has the turn made after it, its `-setFrame:` and `-setCenter:` are taken to
+the landscape window, and the view and the layer answer what the app gave them
+(`aViewHasATurnOfOurs` and `transformUnderATurnOfOurs` in `left_upright.mm`). A game that
+sets its GL layer's transform to the identity each time the view is laid out had taken the
+turn off with it: the view was then the upright shape in the landscape window, was given
+that window's shape, and its picture lay on its side with a third of the window bare. The
+turn the renderer gives a GL view with its old shape (`giveAViewItsShapeBack`) is such a one
+too, but for the frame in a view of the app's own, which is answered as before.
 
 **A guest's window.** Turned for the landscape the guest is told it is in --
 its own `-setStatusBarOrientation:`, then its plist's -- where that is a

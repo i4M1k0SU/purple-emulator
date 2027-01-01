@@ -2124,6 +2124,33 @@ row of the two tables, the suffix and prefix tests through
 `std::string::compare` -- against 13% for the GL work itself. A call now finds
 its arm with an index into the import's entry and one indirect jump.
 
+## A font's table of characters
+
+Before CoreText had a public call for it, an app that wanted the glyph of a
+character read the font's own 'cmap' with `CGFontCopyTableForTag`, and what it
+knew to read there was a format 4 subtable, the one for the characters of the
+basic plane. Every font of the system had one. Hiragino and PingFang and some
+more hold a format 12 one alone today. A board game that takes the first
+subtable for a format 4 one without looking reads out of it, for every
+character, the glyph of the character's own number, and draws other words than
+it has.
+
+A 'cmap' without a format 4 subtable for Unicode is therefore handed out with
+one more, by `CGFontCopyTableForTag` and by `CTFontCopyTable`
+(`cg_bridge/character_table.mm`). It is made out of the font's format 12 one
+and entered as platform 0, encoding 3, where the directory's order has it:
+first in the fonts an app of the time names. The other subtables stay as they
+are, and so does every glyph's number, so what is read is right for the font
+the glyphs are drawn with. A table that has a format 4 one, has neither, is not
+in order, or would not fit in the 65,535 bytes a format 4 one can say of itself
+is the font's own.
+
+This is no answer of iOS 9's: an iPhone 5 with iOS 9.0.2 already has Hiragino
+without a format 4 one (`fw_character_table` in `tools/devprobe`), so the game
+would draw the same wrong words there. It is the answer of the systems such an
+app was made for, and an app that looks for the format it can read loses
+nothing by it.
+
 ## Two traps for one question
 
 Every message a guest sends asks what class the receiver is, and the answer has

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
@@ -477,6 +478,226 @@ def check_a_retired_system_font_is_answered() -> None:
           ('{"STHeitiJ", "ja"}' in helper, "CTFontCreateUIFontForLanguage(" in helper,
            "if (!f) f = retiredSystemFont(name);" in arm),
           (True, True, True))
+
+
+_CHARACTER_TABLE_DRIVER = r"""// Written by tests/checks/coregraphics.py,
+// check_a_fonts_characters_have_the_plain_table: what a guest is given for a font's 'cmap'.
+#include <CoreText/CoreText.h>
+#include <cstdio>
+#include <map>
+#include <string>
+
+#include "character_table.mm"
+using namespace ios32;
+using Bytes = std::vector<uint8_t>;
+
+static void putWord(Bytes& t, uint32_t v) { putHalf(t, v >> 16), putHalf(t, v & 0xffff); }
+
+static Bytes wideTable(const std::vector<CharacterRun>& groups) {
+    Bytes t;
+    putHalf(t, 12), putHalf(t, 0);
+    putWord(t, uint32_t(16 + 12 * groups.size())), putWord(t, 0), putWord(t, uint32_t(groups.size()));
+    for (const CharacterRun& g : groups) putWord(t, g.first), putWord(t, g.last), putWord(t, g.glyph);
+    return t;
+}
+
+struct Entry {
+    uint32_t platform, encoding;
+    Bytes table;
+};
+
+static Bytes fontOf(const std::vector<Entry>& entries) {
+    Bytes t, rest;
+    putHalf(t, 0), putHalf(t, entries.size());
+    for (const Entry& e : entries) {
+        putHalf(t, e.platform), putHalf(t, e.encoding);
+        putWord(t, uint32_t(4 + 8 * entries.size() + rest.size()));
+        rest.insert(rest.end(), e.table.begin(), e.table.end());
+    }
+    t.insert(t.end(), rest.begin(), rest.end());
+    return t;
+}
+
+// Given back: what the guest has, and whether it is the very table that was there.
+static Bytes given(const Bytes& t, bool* the_same) {
+    CFDataRef const was = CFDataCreate(nullptr, t.data(), CFIndex(t.size()));
+    CFRetain(was);
+    CFDataRef const now = withAPlainCharacterTable(was);
+    *the_same = now == was;
+    const Bytes b(CFDataGetBytePtr(now), CFDataGetBytePtr(now) + CFDataGetLength(now));
+    if (CFGetRetainCount(was) != (now == was ? 2 : 1)) printf("the table that was there: kept or let go of once too often\n");
+    CFRelease(was), CFRelease(now);
+    return b;
+}
+
+// Every character of the basic plane by the subtable for it, which has to be a format 4 one, beside the
+// groups of a format 12 one. The first that differs, or how many have a glyph.
+static std::string beside(const Bytes& t, size_t from) {
+    std::map<uint32_t, uint32_t> want;
+    for (uint32_t i = 0; i < bigWord(t, from + 12, 4); ++i) {
+        const size_t g = from + 16 + 12 * size_t(i);
+        for (uint32_t c = bigWord(t, g, 4); c <= bigWord(t, g + 4, 4) && c < 0xffff; ++c)
+            want[c] = bigWord(t, g + 8, 4) + (c - bigWord(t, g, 4));
+    }
+    uint32_t r = 0;
+    while (r < bigWord(t, 2, 2) && bigWord(t, 4 + 8 * r, 4) != 3) ++r;  // (0, 3)
+    const size_t at = bigWord(t, 4 + 8 * r + 4, 4), n = bigWord(t, at + 6, 2) / 2;
+    if (bigWord(t, at, 2) != 4) return "no format 4 for the basic plane";
+    size_t s = 0, glyphs = 0;
+    for (uint32_t c = 0; c <= 0xffff; ++c) {
+        while (s < n && bigWord(t, at + 14 + 2 * s, 2) < c) ++s;
+        if (s == n) return "no segment for a character";
+        const size_t starts = at + 16 + 2 * n, place = starts + 4 * n + 2 * s;
+        const uint32_t first = bigWord(t, starts + 2 * s, 2), distance = bigWord(t, starts + 2 * n + 2 * s, 2);
+        uint32_t g = 0;
+        if (c >= first) {
+            g = bigWord(t, place, 2) ? bigWord(t, place + bigWord(t, place, 2) + 2 * (c - first), 2) : c;
+            if (g) g = (g + distance) & 0xffff;
+            if (!bigWord(t, place, 2) && !c) g = distance;
+        }
+        const auto w = want.find(c);
+        if (g != (w == want.end() ? 0 : w->second)) {
+            char said[80];
+            snprintf(said, sizeof said, "U+%04X %u, not %u", c, g, w == want.end() ? 0 : w->second);
+            return said;
+        }
+        glyphs += g != 0;
+    }
+    return std::to_string(glyphs) + " as they were";
+}
+
+int main(int argc, char**) {
+    bool same = false;
+    const std::vector<CharacterRun> letters = {
+        {0x20, 0x7e, 3}, {0xa0, 0xa0, 700}, {0xa2, 0xa2, 90}, {0xa4, 0xa5, 333}, {0xa9, 0xa9, 12},
+        {0x3041, 0x3043, 843}, {0x3044, 0x3044, 999}, {0x3045, 0x3045, 2}, {0x3050, 0x3090, 1200}, {0x3091, 0x3093, 1265},
+        {0xffe0, 0xffff, 64000}, {0x1f600, 0x1f640, 5000}};
+    const Bytes old = {0, 0, 0, 10, 0, 0, 1, 2, 3, 4}, twelve = wideTable(letters);
+    if (argc > 1) {
+        given(fontOf({{0, 4, twelve}}), &same);
+        printf("switched off: %s\n", same ? "as it is" : "made anew");
+        return 0;
+    }
+    Bytes t = given(fontOf({{0, 1, old}, {0, 4, twelve}, {1, 0, old}, {3, 10, twelve}}), &same);
+    printf("a font with the wide one alone: %s\n", same ? "as it is" : "made anew");
+    std::string names;
+    bool kept = true;
+    for (uint32_t i = 0; i < bigWord(t, 2, 2); ++i) {
+        const size_t at = bigWord(t, 4 + 8 * i + 4, 4);
+        names += std::to_string(bigWord(t, 4 + 8 * i, 2)) + "," + std::to_string(bigWord(t, 6 + 8 * i, 2)) + " ";
+        const Bytes& was = i == 2 || i == 4 ? twelve : old;
+        if (i != 1) kept = kept && at + was.size() <= t.size() && std::equal(was.begin(), was.end(), t.begin() + long(at));
+    }
+    printf("its directory: %s\n", names.c_str());
+    printf("the others are as they were: %s\n", kept ? "yes" : "no");
+
+    t = given(fontOf({{0, 4, twelve}, {1, 0, old}, {3, 10, twelve}}), &same);
+    printf("read by it: %s\n", beside(t, bigWord(t, 4 + 8 + 4, 4)).c_str());
+    const size_t at = bigWord(t, 8, 4);
+    printf("on a whole word, to the end: %s\n", at % 4 == 0 && at + bigWord(t, at + 2, 2) == t.size() ? "yes" : "no");
+    printf("its head: %u %u %u %u, %u bytes\n", bigWord(t, at + 6, 2), bigWord(t, at + 8, 2), bigWord(t, at + 10, 2),
+           bigWord(t, at + 12, 2), bigWord(t, at + 2, 2));
+
+    auto left = [&](const char* what, const Bytes& b) {
+        const Bytes n = given(b, &same);
+        printf("%s: %s\n", what, same && n == b ? "as it is" : "made anew");
+    };
+    const Bytes four = plainSubtableOf({{0x41, 0x5a, 7}});
+    left("one with a format 4 of the basic plane", fontOf({{0, 3, four}, {0, 4, twelve}}));
+    left("one with Windows' format 4", fontOf({{0, 4, twelve}, {3, 1, four}}));
+    left("one with a symbols' format 4 alone", fontOf({{3, 0, four}, {3, 10, twelve}}));
+    left("one with neither", fontOf({{1, 0, old}}));
+    left("one out of order", fontOf({{0, 4, wideTable({{0x50, 0x60, 1}, {0x41, 0x42, 50}})}}));
+    left("one without a character of the plane", fontOf({{0, 4, wideTable({{0x1f600, 0x1f640, 5000}})}}));
+    std::vector<CharacterRun> every;
+    for (uint32_t c = 1; c < 0xfffe; ++c) every.push_back({c, c, c * 7919 % 65000 + 1});
+    left("one too long to be said", fontOf({{0, 4, wideTable(every)}}));
+    Bytes cut = fontOf({{0, 4, wideTable({{0x41, 0x5a, 300}})}});
+    cut.pop_back();
+    left("one cut short", cut);
+    left("one of a few bytes", {0, 0, 0, 9, 0});
+    left("none of any", {});
+
+    int made = 0;
+    std::string wrong;
+    bool hiragino = false;
+    CFArrayRef const every_font = CTFontManagerCopyAvailablePostScriptNames();
+    for (CFIndex i = 0; i < CFArrayGetCount(every_font); ++i) {
+        const auto name = static_cast<CFStringRef>(CFArrayGetValueAtIndex(every_font, i));
+        if (CFStringHasPrefix(name, CFSTR("."))) continue;
+        CGFontRef const f = CGFontCreateWithFontName(name);
+        CFDataRef const table = f ? CGFontCopyTableForTag(f, 'cmap') : nullptr;
+        if (f) CGFontRelease(f);
+        if (!table) continue;
+        const Bytes b = given(Bytes(CFDataGetBytePtr(table), CFDataGetBytePtr(table) + CFDataGetLength(table)), &same);
+        CFRelease(table);
+        if (same) continue;
+        ++made;
+        size_t from = 0;
+        for (uint32_t r = 0; r < bigWord(b, 2, 2); ++r)
+            if (bigWord(b, bigWord(b, 4 + 8 * r + 4, 4), 2) == 12) from = bigWord(b, 4 + 8 * r + 4, 4);
+        const std::string said = beside(b, from);
+        char called[80] = "";
+        CFStringGetCString(name, called, sizeof called, kCFStringEncodingUTF8);
+        if (said.find("as they were") == std::string::npos && wrong.empty()) wrong = std::string(called) + " " + said;
+        hiragino = hiragino || std::string(called) == "HiraginoSans-W3";
+    }
+    CFRelease(every_font);
+    fprintf(stderr, "%d of this system's fonts were given one\n", made);
+    printf("this system's fonts, Hiragino Sans among them: %s\n", !hiragino ? "not given one" : wrong.empty() ? "as they were" : wrong.c_str());
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_fonts_characters_have_the_plain_table() -> None:
+    """A font's 'cmap' has the subtable an app of the time reads, whether the font still has or not.
+
+    A board game makes its font by name and reads the glyphs of its words out of the font's own table: it
+    takes the first subtable for a format 4 one, which Hiragino's was. Today's Hiragino and PingFang hold a
+    format 12 one alone, and read as format 4 that says for each character the glyph of its own number, so
+    the game's Japanese was other Japanese. An iPhone 5 with iOS 9 has Hiragino so already (fw_character_table
+    in tools/devprobe). The part is built as it stands, and what it makes is read character by character beside
+    the table it was made from, for tables made up here and for every font of this Mac.
+    """
+    print("\na font's characters have the plain table")
+    with tempfile.TemporaryDirectory() as tmp:
+        program, exe = Path(tmp) / "character_table_check.mm", Path(tmp) / "check"
+        program.write_text(_CHARACTER_TABLE_DRIVER, encoding="utf-8")
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address",
+                                f"-I{ROOT / 'core/src/bridge/cg_bridge'}", "-framework", "CoreText", "-framework",
+                                "CoreGraphics", "-framework", "CoreFoundation", "-o", str(exe), str(program)],
+                               capture_output=True, text=True, timeout=300)
+        check("it builds by itself", (built.returncode, built.stderr[-2000:]), (0, ""))
+        if built.returncode:
+            return
+        env = {k: v for k, v in os.environ.items() if k != "IOS32_CHARACTER_TABLE"}
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=300, env=env)
+        off = subprocess.run([str(exe), "off"], capture_output=True, text=True, timeout=300,
+                             env={**env, "IOS32_CHARACTER_TABLE": "0"})
+    said = dict(line.split(": ", 1) for line in (ran.stdout + off.stdout).splitlines() if ": " in line)
+    check("it ran to its end", (ran.returncode, off.returncode, ran.stderr[:-200]), (0, 0, ""))
+    check("a font with a format 12 subtable alone is given one of format 4, in its place by the directory's order",
+          (said.get("a font with the wide one alone"), said.get("its directory"), said.get("the others are as they were")),
+          ("made anew", "0,1 0,3 0,4 1,0 3,10 ", "yes"))
+    check("...which says every character's glyph as the other does, and nothing of those past the plane",
+          said.get("read by it"), "204 as they were")
+    check("...lies on a whole word at the end, and is as short as the format lets it be",
+          (said.get("on a whole word, to the end"), said.get("its head")), ("yes", "14 8 2 6, 94 bytes"))
+    check("a table that has one, that has neither, that is not in order or cut short is given as the font has it",
+          {k: said.get(k) for k in (
+              "one with a format 4 of the basic plane", "one with Windows' format 4", "one with neither", "one out of order",
+              "one without a character of the plane", "one too long to be said", "one cut short", "one of a few bytes",
+              "none of any", "switched off") if said.get(k) != "as it is"}, {})
+    check("...and a symbols' one is not the plane's", said.get("one with a symbols' format 4 alone"), "made anew")
+    check("every font of this system that has none is given one that says the same",
+          said.get("this system's fonts, Hiragino Sans among them"), "as they were")
+    check("the font's table is let go of once", "the table that was there" in said, False)
+    arm = read_source("core/src/bridge/cg_bridge.mm")
+    arm = arm[arm.index('if (sym == "_CGFontCopyTableForTag" || sym == "_CTFontCopyTable") {'):]
+    check("both of the calls that hand a table out go by it, for that table alone",
+          "give((void*)(tag == 'cmap' ? withAPlainCharacterTable(table) : table));" in arm[:arm.index("return true;")], True)
 
 
 @tier("anywhere")

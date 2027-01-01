@@ -89,6 +89,54 @@ void ObjCBridge::noteWhatAControllerEnteredUnder(void* window, void* controller)
 #endif
 }
 
+#if TARGET_OS_IPHONE
+// On the layer of a view that was in a window before it was its controller's.
+static NSString* const kInBeforeItsController = @"ios32InBeforeItsController";
+// Set for good with the first of them, so that a session without one asks nothing.
+static std::atomic<bool> g_a_view_was_in_before{false};
+
+// See objc_bridge.h.
+bool itsWindowNeverHeardOf(const void* controller) {
+    return g_a_view_was_in_before.load(std::memory_order_relaxed) &&
+           [((UIViewController*)controller).viewIfLoaded.layer valueForKey:kInBeforeItsController] != nil;
+}
+
+// `view` is out of its window, or UIKit puts it in itself: what goes in next is heard of.
+static void itMayBeHeardOf(UIView* view) {
+    if (g_a_view_was_in_before.load(std::memory_order_relaxed))
+        [view.layer setValue:nil forKey:kInBeforeItsController];
+}
+
+// `controller` has been given `view`. UIKit heard of a controller as its view went into a
+// window, and of no other time: one given a view that lies in a window already was neither
+// asked nor told nor turned, put in once more or not, until the view had been out of it
+// (fw.asked.* in tools/devprobe, on an iPhone 5). A game's -loadView puts its GL view into
+// the window itself; asked here for every orientation as it was launched, the game drew its
+// world for the last of them, upside down in the one it is played in.
+//
+// One given a view that went in as another controller's is left to be asked in that one's
+// stead: there the other was, for every turn, and the view was turned with it (.passed).
+void ObjCBridge::aControllerIsGivenAView(void* controller, void* given, bool anothers) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_VIEW_IN_BEFORE");
+        return v && *v == '0';
+    }();
+    UIView* const view = (UIView*)given;
+    if (off || !embedded_ || guestLinkedSdkTold() >= 6.0 || isLauncherController((id)controller)) return;
+    const bool in = view.window != nil;
+    if (in && anothers) return;
+    if (!in && !g_a_view_was_in_before.load(std::memory_order_relaxed)) return;
+    if (in) g_a_view_was_in_before.store(true, std::memory_order_relaxed);
+    [view.layer setValue:in ? @YES : nil forKey:kInBeforeItsController];
+    if (!in) return;
+    static int said = 0;
+    if (said++ < 3)
+        NSLog(@"ios32: the %s that is now a %s's view was in its window before: nothing is asked of "
+              @"that one and nothing turned for it until the view has been out of it",
+              object_getClassName(view), object_getClassName((id)controller));
+}
+#endif
+
 // See the declaration, and GuestChrome.asTheyCame, which puts all of them in
 // that order. By UIView's own method, as above.
 void* ObjCBridge::firstControllerIn(void* window) const {
@@ -106,7 +154,7 @@ void* ObjCBridge::firstControllerIn(void* window) const {
     }
     for (UIView* v in ((UIWindow*)window).subviews) {
         id const c = ((id (*)(id, SEL))next)(v, @selector(nextResponder));
-        if (![c isKindOfClass:[UIViewController class]]) continue;
+        if (![c isKindOfClass:[UIViewController class]] || itsWindowNeverHeardOf((const void*)c)) continue;
         const uint64_t when = whenAControllerCame((const void*)c);
         if (first && !(when && when < came)) continue;
         first = (void*)c;
@@ -125,6 +173,7 @@ void* ObjCBridge::firstControllerIn(void* window) const {
 // as above.
 void ObjCBridge::aViewIsTakenOut(void* view) {
 #if TARGET_OS_IPHONE
+    itMayBeHeardOf((UIView*)view);
     if (controller_came_.empty()) return;
     static IMP const next = class_getMethodImplementation([UIView class], @selector(nextResponder));
     controller_came_.erase((const void*)((id (*)(id, SEL))next)((id)view, @selector(nextResponder)));

@@ -75,6 +75,24 @@ static int quarterOf(UIView* view) {
     return [[view.layer valueForKey:kLeftUpright] intValue];
 }
 
+// And the quarter turn this side gave a view that is none of those, which the
+// launcher or the renderer sees to: see aViewHasATurnOfOurs.
+static NSString* const kTurnOfOurs = @"ios32TurnOfOurs";
+
+static int turnOfOurs(CALayer* layer) { return [[layer valueForKey:kTurnOfOurs] intValue]; }
+
+// `rows` rows of a transform, `across` floats each, with a quarter turn made
+// after it. Written out, so that a turn and the one back leave nothing.
+static void turnTheRows(float* words, int rows, int across, int quarter) {
+    for (int i = 0; i < rows; ++i) {
+        float* const row = words + i * across;
+        const float x = row[0], y = row[1];
+        row[0] = -quarter * y + 0.0f;
+        row[1] = quarter * x + 0.0f;
+    }
+}
+static CGAffineTransform quarterTurn(int quarter) { return CGAffineTransformMake(0, quarter, -quarter, 0, 0, 0); }
+
 // Whether GL is drawn in `view`, whose turn is the renderer's to give: see
 // turnToTheWindow in GuestChrome.swift.
 static bool drawsWithGL(UIView* view, int depth = 0) {
@@ -87,6 +105,52 @@ static bool drawsWithGL(UIView* view, int depth = 0) {
     return false;
 }
 #endif
+
+// See objc_bridge.h.
+void aViewHasATurnOfOurs(void* view, int quarter) {
+#if TARGET_OS_IPHONE
+    CALayer* const layer = ((UIView*)view).layer;
+    [layer setValue:quarter ? @(quarter) : nil forKey:kTurnOfOurs];
+    // Its -frame, and a touch in it, are answered as they were before the turn.
+    [layer setValue:quarter ? @YES : nil forKey:@"ios32TurnedByLauncher"];
+    if (quarter) g_a_view_was_left_upright = true;
+#else
+    (void)view;
+    (void)quarter;
+#endif
+}
+int theTurnOfOursOn(void* view) {
+#if TARGET_OS_IPHONE
+    return turnOfOurs(((UIView*)view).layer);
+#else
+    (void)view;
+    return 0;
+#endif
+}
+
+// A transform the guest gives the layer of a view with such a turn, or asks it
+// for: 16 floats for -transform and six for -affineTransform. On a device the
+// layer had what the guest gave it and nothing else, so this side's turn is made
+// after that, and is not in the answer. A game sets its GL layer's transform to
+// the identity each time the view is laid out, and had laid its picture on its
+// side with it. Answers whether there was such a turn.
+bool ObjCBridge::transformUnderATurnOfOurs(void* layer, float* words, int floats, bool given) {
+#if TARGET_OS_IPHONE
+    if (!g_a_view_was_left_upright.load(std::memory_order_relaxed) || ![NSThread isMainThread])
+        return false;
+    const int quarter = turnOfOurs((CALayer*)layer);
+    if (!quarter) return false;
+    const int across = floats == 16 ? 4 : 2;
+    turnTheRows(words, floats / across, across, given ? quarter : -quarter);
+    return true;
+#else
+    (void)layer;
+    (void)words;
+    (void)floats;
+    (void)given;
+    return false;
+#endif
+}
 
 // Whether UIKit of the guest's day left `controller`'s view upright in the
 // app's upright window while the app was in landscape: see
@@ -303,8 +367,14 @@ int ObjCBridge::placeOfAViewLeftUpright(void* receiver, const char* sel, float* 
     if (!g_a_view_was_left_upright.load(std::memory_order_relaxed) || ![NSThread isMainThread])
         return 0;
     UIView* const v = (UIView*)receiver;
-    const int quarter = quarterOf(v);
+    const int ours = turnOfOurs(v.layer), quarter = ours ? ours : quarterOf(v);
     UIView* const w = quarter ? v.superview : nil;
+    if (ours && strcmp(sel, "transform") == 0) {
+        const CGAffineTransform t = CGAffineTransformConcat(v.transform, quarterTurn(-ours));
+        const float now[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, (float)t.tx, (float)t.ty};
+        memcpy(answer, now, sizeof now);
+        return 6;
+    }
     if (![w isKindOfClass:UIWindow.class] || !(w.bounds.size.width > w.bounds.size.height)) return 0;
     if (strcmp(sel, "transform") == 0) {
         const CGAffineTransform t =
@@ -382,9 +452,17 @@ bool ObjCBridge::placeAViewLeftUpright(void* receiver, const char* sel, float* w
     if (!g_a_view_was_left_upright.load(std::memory_order_relaxed) || ![NSThread isMainThread])
         return false;
     UIView* const v = (UIView*)receiver;
-    const int quarter = quarterOf(v);
+    const int ours = turnOfOurs(v.layer), quarter = ours ? ours : quarterOf(v);
     if (!quarter) return false;
     UIView* const w = v.superview;
+    if (ours) {
+        if (strcmp(sel, "setTransform:") == 0) return transformUnderATurnOfOurs(v.layer, words, 6, true);
+        if (![w isKindOfClass:UIWindow.class] || !(w.bounds.size.width > w.bounds.size.height)) return false;
+        // The whole of the window, by the bounds the guest read off it.
+        if (strcmp(sel, "setFrame:") == 0 && !words[0] && !words[1] &&
+            fabs(words[2] - w.bounds.size.width) < 0.5 && fabs(words[3] - w.bounds.size.height) < 0.5)
+            std::swap(words[2], words[3]);
+    }
     if (![w isKindOfClass:UIWindow.class] || !(w.bounds.size.width > w.bounds.size.height)) {
         [v.layer setValue:nil forKey:kLeftUpright];
         [v.layer setValue:nil forKey:@"ios32TurnedByLauncher"];

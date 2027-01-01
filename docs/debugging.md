@@ -1003,6 +1003,10 @@ when unused:
   `--launch-turn`, `--accel-half-turn`, `--told-after-turns` and
   `--turn-screen` answer the core's halves. See docs/uikit.md ("A device
   turned after the launch").
+- `IOS32_VIEW_IN_BEFORE=0` treats a controller whose view lay in its window before it
+  was that controller's as any other: it is asked about the orientation and turned. See
+  "A controller whose view was in the window first" in [uikit.md](uikit.md). The log
+  names the first three of them, "the ... that is now a ...'s view was in its window before".
 - `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` counts a plain `UIViewController` --
   the framework's class itself, no subclass of the guest's -- as a
   controller UIKit may have turned, as before. Otherwise, in a guest built
@@ -1655,6 +1659,9 @@ when unused:
   that reads the character map with its own FreeType and draws with a CGFont
   gets one face in both. With the switch the file does not open and the font
   is NULL, which is the arm `m32run --retiredfont` has to see.
+- `IOS32_CHARACTER_TABLE=0` hands a guest a font's 'cmap' as the font has it.
+  By default one without a format 4 subtable is given one made out of its
+  format 12 one ([bridge.md](bridge.md#a-fonts-table-of-characters)).
 - `IOS32_TZ_HOST=0` leaves `/usr/share/zoneinfo` to the simulator's iOS root
   where that root has a `/usr/share` and no zoneinfo in it: the directory is
   then missing to `opendir`, `stat`, `access` and the file manager, while a

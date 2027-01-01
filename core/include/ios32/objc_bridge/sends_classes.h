@@ -182,6 +182,8 @@
     void noteAnUprightViewInAnother(void* receiver, void* view);
     bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
     int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
+    // The same for a transform of the layer of a view this side has turned.
+    bool transformUnderATurnOfOurs(void* layer, float* words, int floats, bool given);
     void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
     // See the definition: the rotation callbacks UIKit stopped sending in
     // iOS 8, delivered once per controller. `came_again` for one that is being
@@ -735,6 +737,9 @@ public:
     // first as they lie; nil where no view in it is a controller's.
     void* firstControllerIn(void* window) const;
     void aViewIsTakenOut(void* view);
+    // `controller` has just been given `view`, which may lie in a window already and may
+    // have been another controller's until now: see itsWindowNeverHeardOf. Main thread only.
+    void aControllerIsGivenAView(void* controller, void* view, bool anothers);
     // Whether the guest listens to the device's turns: it has begun the
     // device's orientation notifications and not ended them all, or it
     // observes UIDeviceOrientationDidChangeNotification.

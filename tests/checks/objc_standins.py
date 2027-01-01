@@ -16335,6 +16335,12 @@ _SHARED_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 struct ObjCBridge {
     std::unordered_set<const void*> rotation_told_;
     std::unordered_map<const void*, long> rotation_accepted_, turned_in_window_;
+    // What the setter says of each view it gives, and whether it has it by then.
+    std::string given_;
+    void aControllerIsGivenAView(void* controller, void* view, bool anothers) {
+        given_ += ((UIViewController*)controller).viewIfLoaded == (UIView*)view ? "had" : "not yet had";
+        if (anothers) given_ += ", another's before";
+    }
 //@@TOLD@@
 };
 static ObjCBridge* live() {
@@ -16403,6 +16409,16 @@ int main() {
                outcome(^{ f.view = x; }).c_str(), who(x.nextResponder, e, f));
         printf("replaced, the same view given to the first again: %s, its next responder %s\n",
                outcome(^{ e.view = x; }).c_str(), who(x.nextResponder, e, f));
+        live()->given_.clear();
+        UIViewController* said = [[UIViewController alloc] init];
+        said.view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        printf("the bridge is told of a view as it is given: %s", live()->given_.c_str());
+        live()->given_.clear();
+        said.view = said.view;
+        said.view = nil;
+        printf("; given again or taken: %s", live()->given_.c_str());
+        said.view = x;
+        printf("; one of another controller: %s\n", live()->given_.c_str());
         const char* const how[] = {"in no window", "in a window, the first not turned", "in a window, the first turned",
                                    "in a window, the first turned as it went in"};
         for (int i = 0; i < 4; ++i) {
@@ -16487,6 +16503,10 @@ def check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone() -> None
     # fw.shared.view.back, on an iPhone 5.
     check("...and stays the second's when the first is given it once more",
           said.get("replaced, the same view given to the first again"), "no raise, its next responder the second")
+    # What was there before is for aControllerIsGivenAView to say.
+    check("the bridge is told of a new view once it is the controller's, and whether it was another's",
+          said.get("the bridge is told of a view as it is given"),
+          "had; given again or taken: ; one of another controller: had, another's before")
     # An iPhone 5 asked and told the first alone there: fw.shared.view.after.
     check("...and the second hears nothing of a turn the first was told with the view in its window",
           tuple(said.get(f"{k}, the second") for k in ("in no window", "in a window, the first not turned",
@@ -16559,6 +16579,8 @@ static double guestLinkedSdkTold() { return 4.3; }
 static bool screenFollowsOrientation() { return false; }
 static bool aRootRefusesTheBarOrientation(int, bool, unsigned long) { return false; }
 static bool keepsItsUprightView(const void*) { return false; }
+static id g_never_heard_of = nil;
+static bool itsWindowNeverHeardOf(const void* c) { return c == (const void*)g_never_heard_of; }
 static bool layAcrossAgain(PlainWindow*, double, double) { return false; }
 static bool isASlantNoTurnMeant(double, double, double, double, double, double) { return false; }
 static bool isARootTurnUIKitSetOutright(double, double, double, double, double, double, double, double, double, double) {
@@ -16691,6 +16713,16 @@ int main() {
             b.tellControllerWhichWayUp((void*)held);
             say("the page is the launcher's", page.view, held.view);
             g_launchers = nil;
+        }
+        {
+            ObjCBridge b;
+            Page *const page = made(@"page"), *const held = made(@"held");
+            pair(page, held);
+            g_never_heard_of = page;
+            b.tellControllerWhichWayUp((void*)held);
+            b.tellControllerWhichWayUp((void*)page);
+            say("the page's window never heard of it", page.view, held.view);
+            g_never_heard_of = nil;
         }
         {
             ObjCBridge b;
@@ -16830,6 +16862,8 @@ def check_a_view_in_another_controllers_is_not_turned_by_itself() -> None:
             ("...asked for its view once more", f"page {upright}, held {upright}, heard "),
             ("...and asked of the orientation again", "no"),
             ("the page is the launcher's", f"page {upright}, held {across}, heard held will, held turns, held did, "),
+            # As the launcher's, and as little as of one that is not there: fw.asked.own.
+            ("the page's window never heard of it", f"page {upright}, held {upright}, heard held will, held turns, held did, "),
             ("turned by another road while it waited", f"page {upright}, held {upright}, heard "),
             ("presented", f"page {across}, held {level}, heard page will, page turns, page did, "),
             ("asked for its view after that", f"page {upright}, held {upright}, heard "),
@@ -17611,6 +17645,7 @@ struct ObjCBridge {
     bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
     int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
     void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
+    bool transformUnderATurnOfOurs(void* layer, float* words, int floats, bool given);
 };
 // A window needs an app under Catalyst, and only its shape is asked here.
 @interface PlainWindow : UIView
@@ -17848,6 +17883,153 @@ int main() {
 """
 
 
+# After the same classes and helpers: a GL view the launcher turned a quarter in
+# the landscape window, and what the app says and asks of it after that.
+_TURN_OF_OURS_MAIN = r"""
+// The app gives the view, and its layer, a transform by the bridge.
+static void give(UIView* v, CGAffineTransform t) {
+    float w[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, (float)t.tx, (float)t.ty};
+    bridge.placeAViewLeftUpright(v, "setTransform:", w);
+    v.transform = CGAffineTransformMake(w[0], w[1], w[2], w[3], w[4], w[5]);
+}
+static bool giveTheLayer(UIView* v, CATransform3D t) {
+    float w[16];
+    const CGFloat* const in = &t.m11;
+    for (int i = 0; i < 16; ++i) w[i] = (float)in[i];
+    const bool was = bridge.transformUnderATurnOfOurs(v.layer, w, 16, true);
+    CATransform3D out;
+    for (int i = 0; i < 16; ++i) (&out.m11)[i] = w[i];
+    v.layer.transform = out;
+    return was;
+}
+static void place(UIView* v, const char* sel, float x, float y, float w, float h) {
+    float f[6] = {x, y, w, h};
+    bridge.placeAViewLeftUpright(v, sel, f);
+    if (sel[3] == 'C') v.center = CGPointMake(f[0], f[1]);
+    else v.frame = CGRectMake(f[0], f[1], f[2], f[3]);
+}
+static void its(const char* what, UIView* v) {
+    float f[6] = {0}, c[6] = {0}, t[6] = {0}, l[16] = {0}, a[6] = {0};
+    const int n = bridge.placeOfAViewLeftUpright(v, "frame", f) + bridge.placeOfAViewLeftUpright(v, "center", c) +
+                  bridge.placeOfAViewLeftUpright(v, "transform", t);
+    const CATransform3D whole = v.layer.transform;
+    for (int i = 0; i < 16; ++i) l[i] = (float)(&whole.m11)[i];
+    const CGAffineTransform now = v.layer.affineTransform;
+    const CGFloat six[6] = {now.a, now.b, now.c, now.d, now.tx, now.ty};
+    for (int i = 0; i < 6; ++i) a[i] = (float)six[i];
+    bridge.transformUnderATurnOfOurs(v.layer, l, 16, false);
+    bridge.transformUnderATurnOfOurs(v.layer, a, 6, false);
+    printf("%s: %d, %.0f,%.0f %.0fx%.0f, %.0f,%.0f, %g %g %g %g %g %g, %g %g %g %g %g %g, %g %g %g %g %g %g\n", what, n,
+           f[0], f[1], f[2], f[3], c[0], c[1], t[0], t[1], t[2], t[3], t[4], t[5], l[0], l[1], l[4], l[5], l[12], l[13],
+           a[0], a[1], a[2], a[3], a[4], a[5]);
+}
+static UIView* turned(UIView* holder, int quarter) {
+    UIView* v = [[MetalView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    [holder addSubview:v];
+    v.transform = CGAffineTransformMake(0, quarter, -quarter, 0, 0, 0);
+    v.center = CGPointMake(240, 160);
+    aViewHasATurnOfOurs(v, quarter);
+    return v;
+}
+int main() {
+    @autoreleasepool {
+        window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 480, 320)];
+        UIView* plain = [[MetalView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        printf("a view with none: %d\n", giveTheLayer(plain, CATransform3DIdentity));
+        for (int quarter = -1; quarter <= 1; quarter += 2) {
+            const std::string of = quarter < 0 ? "right" : "left";
+            UIView* v = turned(window, quarter);
+            say((of + ", as it was turned").c_str(), v);
+            its((of + ", what it answers").c_str(), v);
+            printf("%s, its layer: %d\n", of.c_str(), giveTheLayer(v, CATransform3DIdentity));
+            say((of + ", the layer's transform taken off").c_str(), v);
+            give(v, CGAffineTransformIdentity);
+            say((of + ", the view's").c_str(), v);
+            giveTheLayer(v, CATransform3DConcat(CATransform3DMakeScale(2, 3, 1), CATransform3DMakeTranslation(10, 20, 0)));
+            say((of + ", the layer made larger and moved").c_str(), v);
+            its((of + ", and what it answers then").c_str(), v);
+            give(v, CGAffineTransformIdentity);
+            place(v, "setFrame:", 0, 40, 320, 400);
+            say((of + ", with a frame").c_str(), v);
+            place(v, "setCenter:", 160, 200, 0, 0);
+            say((of + ", with a middle").c_str(), v);
+            place(v, "setFrame:", 0, 0, 480, 320);
+            say((of + ", with the window's bounds").c_str(), v);
+        }
+        UIView* holder = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 480, 320)];
+        [window addSubview:holder];
+        UIView* v = turned(holder, -1);
+        give(v, CGAffineTransformIdentity);
+        say("in a holder", v);
+        float f[6] = {0, 0, 320, 480};
+        printf("in a holder, its frame: %d\n", bridge.placeAViewLeftUpright(v, "setFrame:", f));
+        say("in a holder, after that", v);
+        [v removeFromSuperview];
+        give(v, CGAffineTransformIdentity);
+        [holder addSubview:v];
+        say("taken out and put back", v);
+        printf("the turn on it: %d\n", theTurnOfOursOn(v));
+        aViewHasATurnOfOurs(v, 0);
+        give(v, CGAffineTransformIdentity);
+        say("once it is taken off", v);
+        printf("the mark for its frame: %d\n", [[v.layer valueForKey:@"ios32TurnedByLauncher"] boolValue]);
+        its("one with none answers", v);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_turn_of_ours_is_kept_under_the_apps_transform() -> None:
+    """A view this side turned keeps the turn when the app gives it, or its layer, a transform.
+
+    A game sets its GL layer's transform to the identity at every layout. The
+    layer had that one on a device, where nothing turned it; here the launcher had
+    turned the view a quarter in the landscape window, since the device left it where
+    it was on the glass, and the picture lay on its side with a third of the window
+    bare. Run, on Mac Catalyst's UIKit, with the part of the bridge whole.
+    """
+    print("\na turn of ours is kept under the app's transform")
+    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    source = _LEFT_UPRIGHT_DRIVER.replace("CUT", part)
+    error, answers = _catalyst_run(source[:source.index("int main() {")] + _TURN_OF_OURS_MAIN, "turnofours")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    whole = {"right": "320x480 from 0,320 to 480,0", "left": "320x480 from 480,0 to 0,320"}
+    for of, large in (("right", "320x480 from -460,470 to 980,-170"), ("left", "320x480 from 940,-150 to -500,490")):
+        check(f"for the landscape {of}: the identity given to the layer, or to the view, leaves the turn",
+              [said.get(f"{of}, {k}") for k in ("as it was turned", "its layer", "the layer's transform taken off",
+                                                "the view's")], [whole[of], "1", whole[of], whole[of]])
+        check("...another transform is made under it", said.get(f"{of}, the layer made larger and moved"), large)
+        check("...and the app is answered its own, with the place the view had in the upright window",
+              [said.get(f"{of}, {k}") for k in ("what it answers", "and what it answers then")],
+              ["12, 0,0 320x480, 160,240" + 3 * ", 1 0 0 1 0 0",
+               "12, -150,-460 640x1440, 160,240" + 3 * ", 2 0 0 3 10 20"])
+        check("...where its frame and its middle are taken to be too, and the window's bounds are the whole of it",
+              [said.get(f"{of}, {k}") for k in ("with a frame", "with a middle", "with the window's bounds")],
+              [{"right": "320x400 from 40,320 to 440,0", "left": "320x400 from 440,0 to 40,320"}[of],
+               {"right": "320x400 from 0,320 to 400,0", "left": "320x400 from 480,0 to 80,320"}[of], whole[of]])
+    check("in a view that fills the window, and out of one, a transform is taken so and a frame is as it was",
+          [said.get(k) for k in ("in a holder", "in a holder, its frame", "in a holder, after that",
+                                 "taken out and put back", "the turn on it")],
+          [whole["right"], "0", whole["right"], whole["right"], "-1"])
+    check("a view with no such turn, and one it was taken off, has what the app gives it",
+          [said.get(k) for k in ("a view with none", "once it is taken off", "the mark for its frame",
+                                 "one with none answers")],
+          ["0", "320x480 from 80,-80 to 400,400", "0", "0, 0,0 0x0, 0,0, 0 0 0 0 0 0" + 2 * ", 1 0 0 1 0 0"])
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge asks as the app gives a layer its transform and as it asks for it",
+          ("if (transformUnderATurnOfOurs((void*)receiver, words, floats, true)) {" in bridge,
+           "if (transformUnderATurnOfOurs((void*)receiver, words, floats, false) && buf" in bridge,
+           '"affineTransform",' in bridge, '"setAffineTransform:",' in bridge), (True,) * 4)
+    check("...and once for a class of the app's that has the method itself, as it asks UIKit's",
+          'classDescendsFrom(receiverNativeClass(), objc_getClass("UIView")) &&\n'
+          '            (super || !guestImplements((void*)receiver, sel_name))) {\n            const int stacked' in bridge, True)
+    check("the renderer's own turn of a GL view is one of them",
+          "ios32::aViewHasATurnOfOurs(v, left ? 1 : -1);" in read_source("core/src/metal_gl.mm"), True)
+
+
 @tier("mac")
 def check_a_later_controllers_view_is_left_upright() -> None:
     """The view of a controller UIKit never turned stays upright in a landscape app.
@@ -17985,6 +18167,7 @@ _CONTROLLERS_OWN_DRIVER = r"""
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <atomic>
 #include <cstring>
 #include <functional>
 #include <unordered_map>
@@ -17996,10 +18179,14 @@ static double guestLinkedSdkTold() { return g_sdk; }
 static long hostInterfaceOrientation() { return g_bar; }
 static bool screenFollowsOrientation() { return false; }
 static bool Ios32IsASplitView(UIViewController* c) { return [c isKindOfClass:UISplitViewController.class]; }
+static id g_launchers = nil;
+static bool isLauncherController(id c) { return c == g_launchers; }
 DECLARED
 bool theGuestsWordStands() { return true; }
 uint64_t turnsOfTheGuestSoFar() { return g_turns; }
 struct ObjCBridge {
+    bool embedded_ = true;
+    void aControllerIsGivenAView(void* controller, void* view, bool anothers);
     std::unordered_map<const void*, long> rotation_accepted_;
     std::unordered_map<const void*, std::pair<int, uint64_t>> controller_entered_;
     std::unordered_map<const void*, uint64_t> controller_came_;
@@ -18145,6 +18332,48 @@ int main() {
         g_deep = -1;
         g_sdk = 6.0;
         say("from iOS 6", @[page]);
+
+        // A view that is in a window before it is its controller's. A window's views are
+        // Within, which are in a window while the bridge is told.
+        bool in_one = true;
+        const auto given = [&](UIWindow* w, id c, UIView* view, bool anothers) {
+            [w addSubview:view];
+            ((UIViewController*)c).view = view;
+            g_window = in_one ? w : nil;
+            bridge.aControllerIsGivenAView(c, view, anothers);
+            g_window = nil;
+            return itsWindowNeverHeardOf(c) ? 'n' : 'y';
+        };
+        const auto fresh = [] { return [[Within new] autorelease]; };
+        UIWindow* const w = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+        g_sdk = 4.3;
+        UIViewController* const early = [UIViewController new];
+        UIViewController* const late = [UIViewController new];
+        in_one = false;
+        printf("heard of, given a view that is in no window: %c\n", given(w, late, fresh(), false));
+        in_one = true;
+        printf("heard of, given a view that is in one: %c\n", given(w, early, fresh(), false));
+        printf("heard of, given one that went in as another's: %c\n", given(w, [UIViewController new], fresh(), true));
+        [w sendSubviewToBack:early.view];
+        const auto first = [&] {
+            id const c = (id)bridge.firstControllerIn(w);
+            return c == early ? "the early one" : c == late ? "the late one" : "another";
+        };
+        printf("the first of a window whose first view was there early: %s", first());
+        bridge.aViewIsTakenOut(early.view);
+        printf(", taken out: %s\n", first());
+        g_launchers = [UIViewController new];
+        printf("heard of, the launcher's own: %c\n", given(w, g_launchers, fresh(), false));
+        bridge.embedded_ = false;
+        printf("heard of, in the tool: %c\n", given(w, [UIViewController new], fresh(), false));
+        bridge.embedded_ = true;
+        g_sdk = 6.0;
+        printf("heard of, from iOS 6: %c\n", given(w, [UIViewController new], fresh(), false));
+        g_sdk = 4.3;
+        UIView* const twice = fresh();
+        given(w, early, twice, false);
+        in_one = false;
+        printf("heard of, given once more when it is out: %c\n", given(w, early, twice, false));
     }
     return 0;
 }
@@ -18263,6 +18492,46 @@ def check_a_page_begins_behind_a_bar_the_app_asked_to_be_seen_through() -> None:
           "extendedLayoutIncludesOpaqueBars = YES" not in nib, True)
 
 
+@tier("anywhere")
+def check_a_controller_its_window_never_heard_of_is_passed_over_everywhere() -> None:
+    """Each place that turns a controller, or makes one a window's root, leaves one its window never heard of.
+
+    What makes one is run in check_one_view_given_to_two_controllers_is_the_firsts and
+    check_a_controllers_orientation_is_its_own; an iPhone 5's answers are fw.asked.own,
+    .early, .given, .moved and .nib in tools/devprobe.
+    """
+    print("\na controller its window never heard of is passed over everywhere")
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    note = bridge[bridge.index("void ObjCBridge::noteAControllerViewInItsWindow(void* receiver"):]
+    note = note[:note.index("\n}\n")]
+    check("as a view goes into a window, but for one given as the window's root, which is heard of from then on",
+          "        if (as_root)\n"
+          "            itMayBeHeardOf(((UIViewController*)controller).viewIfLoaded);\n"
+          "        else if (itsWindowNeverHeardOf((const void*)controller))\n"
+          "            return;\n" in note, True)
+    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
+    check("as a controller is told which way up it is, before that is noted as done",
+          0 < tell.find("if (itsWindowNeverHeardOf((const void*)vc)) return;")
+          < tell.index("rotation_told_.insert((const void*)receiver);"), True)
+    runtime = read_source("core/host/guest_runtime.mm")
+    turns = runtime[runtime.index("+ (BOOL)controllerTurnsItsView:(UIViewController*)controller inWindow:"):]
+    check("as the launcher asks whether UIKit turned its view: no, with no question put to it",
+          0 < turns.find("    if (ios32::itsWindowNeverHeardOf((__bridge const void*)controller)) return NO;\n")
+          < turns.index("whoseTurnAControllersViewIs("), True)
+    chrome = read_source("ios32/GuestChrome.swift")
+    adopt = chrome[chrome.index("    static func adoptGuestRoots() {"):]
+    check("as a window with no root is given one",
+          0 < adopt.find("guard !wasInBeforeItsController(sub) else { continue }")
+          < adopt.index("w.rootViewController = vc"), True)
+    furniture = chrome[chrome.index("    private static func furnitureToTurn("):]
+    furniture = furniture[:furniture.index("return w.subviews.filter")]
+    check("...and as its view is told from the rest of what the window kept",
+          "($0.next as? UIViewController)?.view === $0 && !wasInBeforeItsController($0)" in furniture, True)
+    check("by the mark the bridge leaves on the view",
+          ('view.layer.value(forKey: "ios32InBeforeItsController") != nil' in chrome,
+           'kInBeforeItsController = @"ios32InBeforeItsController";' in bridge), (True, True))
+
+
 @tier("mac")
 def check_a_controllers_orientation_is_its_own() -> None:
     """A controller of an app of before iOS 6 answers its own orientation, not the bar's.
@@ -18305,6 +18574,17 @@ def check_a_controllers_orientation_is_its_own() -> None:
     check("one that asks it from inside -shouldAutorotateToInterfaceOrientation: is not asked again",
           said.get("one that asks itself"), "3 2")
     check("from iOS 6 the bar is the answer", said.get("from iOS 6"), "3 1 4")
+
+    # fw.asked.own, .given, .back and .passed in tools/devprobe, on an iPhone 5. Before: a game
+    # whose -loadView puts its GL view into the window was asked for every orientation.
+    check("one given a view that lay in its window already is not heard of, until the view is taken out",
+          [said.get(k) for k in ("heard of, given a view that is in no window", "heard of, given a view that is in one",
+                                 "the first of a window whose first view was there early",
+                                 "heard of, given once more when it is out")],
+          ["y", "n", "the late one, taken out: the early one", "y"])
+    check("...but one given a view that went in as another's, and any of iOS 6, of the launcher or of the tool is",
+          [said.get(f"heard of, {k}") for k in ("given one that went in as another's", "from iOS 6", "the launcher's own",
+                                                "in the tool")], ["y"] * 4)
     launch = (ROOT / "core/host/guest_runtime/runtime_rotation.mm").read_text()
     check("an app that set the bar to a landscape itself is not given the landscape screen as it sets it upright",
           ("[self guestTurnsItself] && guestSaidLandscape() && guestRootController())\n"

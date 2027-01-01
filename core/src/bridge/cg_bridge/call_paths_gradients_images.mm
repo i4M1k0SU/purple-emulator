@@ -566,11 +566,16 @@
         ret(static_cast<uint32_t>(v));
         return true;
     }
-    if (sym == "_CGFontCopyTableForTag") {
+    // One table of a font, of which the one of its characters is given with the
+    // subtable every font had then. See character_table.mm.
+    if (sym == "_CGFontCopyTableForTag" || sym == "_CTFontCopyTable") {
         ++calls_;
-        auto f = static_cast<CGFontRef>(obj(a.u()));
-        uint32_t tag = a.u();
-        give(f ? (void*)CGFontCopyTableForTag(f, tag) : nullptr);
+        void* const f = obj(a.u());
+        const uint32_t tag = a.u();
+        CFDataRef table = nullptr;
+        if (f && sym == "_CGFontCopyTableForTag") table = CGFontCopyTableForTag(static_cast<CGFontRef>(f), tag);
+        else if (f) table = CTFontCopyTable(static_cast<CTFontRef>(f), tag, static_cast<CTFontTableOptions>(a.u()));
+        give((void*)(tag == 'cmap' ? withAPlainCharacterTable(table) : table));
         return true;
     }
     // CoreGraphics' private character-to-glyph map, which an app of 2010

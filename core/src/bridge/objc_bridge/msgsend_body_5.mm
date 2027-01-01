@@ -1002,6 +1002,27 @@
             return result;
         }
     }
+    // And the transform of the layer of a view this side has turned.
+    if ((cs.flags & CachedSel::kSpecialCase) && receiver && !super && stret && embedded_ &&
+        (strcmp(sel_name, "transform") == 0 || strcmp(sel_name, "affineTransform") == 0) &&
+        classDescendsFrom(receiverNativeClass(), objc_getClass("CALayer")) && [NSThread isMainThread]) {
+        const CATransform3D t = ((CALayer*)receiver).transform;
+        const CGFloat all[16] = {t.m11, t.m12, t.m13, t.m14, t.m21, t.m22, t.m23, t.m24,
+                                 t.m31, t.m32, t.m33, t.m34, t.m41, t.m42, t.m43, t.m44};
+        const CGFloat flat[6] = {t.m11, t.m12, t.m21, t.m22, t.m41, t.m42};
+        const int floats = sel_name[0] == 'a' ? 6 : 16;
+        float words[16];
+        for (int i = 0; i < floats; ++i) words[i] = static_cast<float>(floats == 6 ? flat[i] : all[i]);
+        const uint32_t buf = cpu.r[0];
+        if (transformUnderATurnOfOurs((void*)receiver, words, floats, false) && buf && memory_.isWritable(buf) &&
+            static_cast<uint64_t>(buf) + 4 * floats <= memory_.regionEnd(buf)) {
+            memory_.writeBytes(buf, words, 4 * floats);
+            ++messages_;
+            cpu.pc() = cpu.lr() & ~1u;
+            result.handled = true;
+            return result;
+        }
+    }
     // And a window's own turn, which is the guest's to say: the identity, or
     // what the guest set, and never the launcher's fit. Not where a class of
     // the guest's answers -transform itself. See window_places.mm.

@@ -466,8 +466,10 @@ int ObjCBridge::bindClasses() {
         if (!m || !owner_ivar) return;
         __block IMP was = method_getImplementation(m);
         method_setImplementation(m, imp_implementationWithBlock(^(id self, UIView* view) {
+            bool anothers = false;
             if (view) {
                 id owner = object_getIvar(view, owner_ivar);
+                anothers = owner && owner != self;
                 // One given a view it has already is given nothing: the view
                 // stays the later one's, as on an iPhone 5
                 // (tools/devprobe/cases/fw_shared_view.m).
@@ -483,7 +485,10 @@ int ObjCBridge::bindClasses() {
                         b->aLaterControllerHasItsView((const void*)owner, (const void*)self);
                 }
             }
+            const bool its_own = !view || ((UIViewController*)self).viewIfLoaded == view;
             ((void (*)(id, SEL, id))was)(self, set_view, view);
+            if (its_own || ![NSThread isMainThread]) return;
+            if (ObjCBridge* const b = live()) b->aControllerIsGivenAView((void*)self, (void*)view, anothers);
         }));
     });
 

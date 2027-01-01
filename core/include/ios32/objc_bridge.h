@@ -955,6 +955,13 @@ bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bo
 // and m32run --never-turned.
 bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk);
 
+// Whether UIKit of before iOS 6 knew nothing of `controller`, a UIViewController, in the
+// window its view lies in: the view was there before it was the controller's, and has not
+// been out since. Such a controller is asked nothing, told nothing and turned by nothing,
+// as if it were not there. IOS32_VIEW_IN_BEFORE=0 treats it as any other. Main thread only.
+// See ObjCBridge::aControllerIsGivenAView.
+bool itsWindowNeverHeardOf(const void* controller);
+
 // Whether the view of a controller that comes after the one UIKit turned the
 // app's interface by was left upright, in the upright window of an app that is
 // in landscape: `linked_sdk` the SDK the guest was built against,
@@ -1194,6 +1201,13 @@ bool aGuestTurnTakesBackItsShape(double a, double b, double c, double d,
 // on its layer: from here on a guest's -setTransform: of a view is looked at.
 // See GuestChrome.turnToTheWindow.
 void aViewWasShapedForItsWindow();
+// This side has given `view` a quarter turn a device never made, -1 or 1, or
+// with 0 has taken it off: the view stood level in the upright window there, and
+// what the guest says and asks of its place and its transform is of that one. The
+// launcher's for a view a window kept (turnWhatTheWindowKept), and the renderer's
+// for a GL view given its old shape back (watchTheTurn). Main thread only.
+void aViewHasATurnOfOurs(void* view, int quarter);
+int theTurnOfOursOn(void* view);
 
 // Whether a window of the guest's is kept upright, the portrait screen it was
 // framed as, and given the launcher's quarter turn as a whole -- the turn a
