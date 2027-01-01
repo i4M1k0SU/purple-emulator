@@ -442,6 +442,9 @@ private:
 // them are closed for real. The fault is then the interpreter's own and it
 // knows what to do with it; see ObjCBridge::raiseGuardFault.
 //
+// And a file mapped shared is the file's own pages, as read-only as it was
+// asked for: see mapFile.
+//
 // Whole host pages only, which are four of the guest's: a host page with one
 // accessible guest page in it stays open, in the permissive direction as
 // before. That is why a PROT_NONE mapping the guest lets this place is put on
@@ -476,6 +479,22 @@ public:
     // and leaves the host's as they are.
     uint32_t mapHost(const void* host, uint32_t length);
     void unmapHost(uint32_t at, uint32_t length);
+
+    // `length` bytes of an open file from `offset` on, a multiple of the
+    // guest's page, as the file's own pages: two mappings of one file are one
+    // memory, as they are to a kernel. The host's pages are larger than the
+    // guest's, so the span is put where its bytes fall on the same place of a
+    // host page as they do in the file, and what is over of its first and last
+    // host page is nobody's until they are given back. 0 with `error` the
+    // host's errno, or ENOMEM for an arena with no such room.
+    uint32_t mapFile(int fd, uint64_t offset, uint32_t length, bool write, int* error);
+    // msync over what of [addr, addr+length) is a file's. False with errno.
+    bool syncFiles(uint32_t addr, uint32_t length, int flags);
+    // Lets the guest write where it mapped a file without asking to. False
+    // when the file was not opened for that, as mprotect is refused then.
+    bool openFilesToWrites(uint32_t addr, uint32_t length);
+    // Every file's pages out of the arena, for the end of a session.
+    void dropFiles();
 
     // An anonymous span the guest asked to have no access to, wherever this
     // likes: map(0, length) on a host page boundary and padded to whole host
@@ -516,6 +535,17 @@ private:
     void take(uint32_t addr, uint32_t length);
     // Puts a span back and merges it with its neighbours.
     void give(uint32_t addr, uint32_t length);
+    // The same of what an unmap took out of live_, but for the host pages that
+    // show a file: one of those goes back whole, with pages of its own again,
+    // when the last of the guest's pages on it is gone. Handed out before that
+    // it would be zeroed, and the zeros would be the file's.
+    void giveBack(uint32_t lo, uint32_t hi);
+    // A file's host page on which the guest puts something else of its own: it
+    // keeps the bytes it shows and is no longer the file's.
+    void keepAsACopy(uint32_t page);
+    // The lowest address on a host page that `length` bytes are free from, or 0.
+    uint32_t holeOnAHostPage(uint64_t length) const;
+    bool anyLive(uint64_t lo, uint64_t hi) const;
 
     GuestMemory* memory_ = nullptr;
     uint32_t base_ = 0, size_ = 0, used_ = 0;
@@ -530,6 +560,8 @@ private:
     // Ranges whose pages another range shares; see share(). Few, and only
     // ever looked at when there is one.
     std::vector<Span> shared_;
+    // The host pages that show a file, and whether they may be written.
+    std::map<uint32_t, bool> file_pages_;
     // The ranges the guest asked to have no access to, start to end, disjoint
     // and merged; the host pages closed for them; and where a mapClosed span's
     // padding runs to, by the end of what the guest was told it has.
@@ -1308,14 +1340,14 @@ public:
     void closeForGuest(int fd);
 
 private:
-    // ---- file-backed shared mappings
+    // ---- file-backed shared mappings that are copies
     //
-    // A mapping the guest made over one of its own descriptors with MAP_SHARED
-    // and PROT_WRITE, and what it takes to put the bytes back afterwards. See
-    // the mmap shim for why the copy has to be written back by hand rather
-    // than the host being asked for a real shared mapping: the arena is one
-    // host allocation handed out in 4K pages, and this host's pages are 16K,
-    // so there is no MAP_FIXED that could replace a guest page in place.
+    // A shared mapping is the file's own pages (GuestMappings::mapFile). Two
+    // kinds cannot be and are copies, written back by hand: one the guest puts
+    // at an address of its own with MAP_FIXED, which is a 4K page inside a 16K
+    // one of the host's with somebody else beside it, and one of something the
+    // host reads but will not map. What it takes to put the bytes back
+    // afterwards:
     struct FileMapping {
         uint32_t addr = 0, length = 0;
         // This side's dup of the guest's descriptor, not the guest's own

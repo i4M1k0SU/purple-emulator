@@ -578,6 +578,19 @@ bool GuestMemory::shareHostPages(uint32_t at, const void* from, uint32_t size) {
     return kr == KERN_SUCCESS && target == reinterpret_cast<vm_address_t>(win_.base + at);
 }
 
+// Not traced either: a replay has no such file.
+bool GuestMemory::filePages(uint32_t at, int fd, uint64_t offset, uint32_t size, bool write) {
+    const uint64_t hp = win_.page_size;
+    if (!win_.base || size == 0 || (at % hp) || (offset % hp) || (size % hp) ||
+        static_cast<uint64_t>(at) + size > kAddressSpace) {
+        errno = EINVAL;
+        return false;
+    }
+    void* p = mmap(win_.base + at, size, write ? PROT_READ | PROT_WRITE : PROT_READ,
+                   MAP_SHARED | MAP_FIXED, fd, static_cast<off_t>(offset));
+    return p != MAP_FAILED;
+}
+
 bool GuestMemory::freshPages(uint32_t addr, uint32_t size) {
     if (tracing()) return traceChange("fresh", {addr, size}, [&] { return freshPages(addr, size); });
     if (!win_.base || size == 0) return false;

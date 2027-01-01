@@ -4766,3 +4766,244 @@ def check_the_guest_time_zone_is_read_as_this_hosts_libc_reads_it() -> None:
                   (0, "0"))
             if ran.returncode != 0:
                 print(ran.stdout[-3000:])
+
+
+# What a file mapped shared is to its mappings, to read and to write: a program of its own, asked on the Mac and as a
+# guest. WHERE is the directory its file is made in.
+_FILE_MAPPED_SHARED = r"""#ifndef __arm__
+#define PAGE 16384
+#else
+#define PAGE 4096
+#endif
+typedef unsigned char byte;
+typedef long long wide;
+extern int printf(const char *, ...), open(const char *, int, ...), close(int), ftruncate(int, wide), unlink(const char *);
+extern int munmap(void *, unsigned long), mprotect(void *, unsigned long, int), msync(void *, unsigned long, int);
+extern long pread(int, void *, unsigned long, wide), pwrite(int, const void *, unsigned long, wide);
+extern void *mmap(void *, unsigned long, int, int, int, wide);
+extern void *memset(void *, int, unsigned long);
+extern int *__error(void);
+extern int pthread_create(void **, const void *, void *(*)(void *), void *), pthread_join(void *, void **);
+enum { R = 1, W = 2, SHARED = 1, PRIVATE = 2, FIXED = 0x10, ANON = 0x1000, RDWR = 2, NEW = 0x0602 };
+#define GONE ((byte *)-1)
+static const char kFile[] = WHERE "/mapped.bin";
+
+// A file of `pages` pages, each full of its own number and one.
+static int made(int pages) {
+    static byte page[PAGE];
+    int fd = open(kFile, NEW, 0644);
+    for (int i = 0; i < pages; i++) {
+        memset(page, i + 1, PAGE);
+        pwrite(fd, page, PAGE, (wide)i * PAGE);
+    }
+    return fd;
+}
+static byte *mapped(int fd, int pages, int prot, wide at) { return mmap(0, (unsigned long)pages * PAGE, prot, SHARED, fd, at); }
+static int inFile(int fd, wide at) {
+    byte b = 0;
+    return pread(fd, &b, 1, at) == 1 ? b : -1;
+}
+static int ends(int fd, int answer) {
+    close(fd);
+    unlink(kFile);
+    return answer;
+}
+#define BIT(n, what) ((what) ? 1 << (n) : 0)
+
+// Two mappings of one file, and the file itself, whoever writes.
+int asked_one_memory(void) {
+    int fd = made(2), other = open(kFile, RDWR);
+    volatile byte *a = mapped(fd, 2, R | W, 0), *b = mapped(other, 2, R | W, 0);
+    close(other);
+    int all = BIT(0, a[0] == 1 && b[PAGE] == 2);
+    a[5] = 77;
+    all |= BIT(1, b[5] == 77) | BIT(2, inFile(fd, 5) == 77);
+    b[PAGE + 5] = 78;
+    all |= BIT(3, a[PAGE + 5] == 78);
+    byte c = 79;
+    pwrite(fd, &c, 1, 9);
+    all |= BIT(4, a[9] == 79 && b[9] == 79) | BIT(5, a[5] == 77 && b[PAGE + 5] == 78);
+    all |= BIT(6, msync((void *)a, 2 * PAGE, 0x10) == 0) | BIT(7, munmap((void *)a, 2 * PAGE) == 0);
+    b[6] = 80;
+    all |= BIT(8, munmap((void *)b, 2 * PAGE) == 0 && inFile(fd, 6) == 80 && inFile(fd, 5) == 77);
+    return ends(fd, all);
+}
+// Mapped longer than it is, and then made longer.
+int asked_grown(void) {
+    int fd = made(1);
+    volatile byte *a = mapped(fd, 12, R | W, 0);
+    ftruncate(fd, 12 * PAGE);
+    a[11 * PAGE + 3] = 81;
+    byte c = 82;
+    pwrite(fd, &c, 1, 10 * PAGE);
+    return ends(fd, BIT(0, inFile(fd, 11 * PAGE + 3) == 81) | BIT(1, a[10 * PAGE] == 82) | BIT(2, munmap((void *)a, 12 * PAGE) == 0));
+}
+// What the descriptor was opened for, and what was asked of the mapping.
+int asked_to_write(void) {
+    int fd = made(2), only = open(kFile, 0);
+    byte *no = mapped(only, 1, R | W, 0);
+    int why = no == GONE ? *__error() : 0;
+    volatile byte *read = mapped(only, 2, R, 0), *later = mapped(fd, 2, R, 0), *a = mapped(fd, 2, R | W, 0);
+    a[1] = 90;
+    int all = BIT(0, read[1] == 90 && later[1] == 90);
+    all |= BIT(1, mprotect((void *)read, PAGE, R | W) == -1 && *__error() == 13);
+    all |= BIT(2, mprotect((void *)later, 2 * PAGE, R | W) == 0);
+    later[PAGE + 1] = 91;
+    all |= BIT(3, inFile(fd, PAGE + 1) == 91 && read[PAGE + 1] == 91);
+    munmap((void *)a, 2 * PAGE), munmap((void *)later, 2 * PAGE), munmap((void *)read, 2 * PAGE);
+    close(only);
+    return ends(fd, why * 16 + all);
+}
+// From a page on that is none of the host's.
+int asked_from_a_page_on(void) {
+    int fd = made(9), all = 0;
+    for (int i = 0; i < 9; i++) {
+        volatile byte *a = mapped(fd, 1, R | W, i * PAGE);
+        if (a[0] == i + 1 && a[PAGE - 1] == i + 1) all++;
+        a[2] = 100 + i;
+        if (inFile(fd, i * PAGE + 2) == 100 + i) all += 16;
+        munmap((void *)a, PAGE);
+    }
+    volatile byte *b = mapped(fd, 6, R | W, 3 * PAGE);
+    b[5 * PAGE + 7] = 99;
+    return ends(fd, all + 256 * (b[0] == 4 && b[5 * PAGE] == 9 && inFile(fd, 8 * PAGE + 7) == 99) + 512 * munmap((void *)b, 6 * PAGE));
+}
+// Given back in parts, and the room taken by others: nothing of theirs is in the file.
+int asked_in_parts(void) {
+    enum { N = 16, M = 64 };
+    int fd = made(N), all = 0;
+    volatile byte *a = mapped(fd, N, R | W, 0);
+    munmap((void *)(a + PAGE), 2 * PAGE);
+    munmap((void *)(a + 5 * PAGE), 5 * PAGE);
+    static byte *taken[M];
+    for (int i = 0; i < M; i++) {
+        taken[i] = mmap(0, PAGE, R | W, PRIVATE | ANON, -1, 0);
+        if (taken[i][0] == 0 && taken[i][PAGE - 1] == 0) all++;
+        memset(taken[i], 0xEE, PAGE);
+    }
+    int kept = 0, still = 0;
+    for (int i = 0; i < N; i++) {
+        if (inFile(fd, i * PAGE) == i + 1 && inFile(fd, i * PAGE + PAGE - 1) == i + 1) kept++;
+        if ((i >= 1 && i < 3) || (i >= 5 && i < 10)) continue;
+        if (a[i * PAGE] != i + 1) continue;
+        a[i * PAGE + 1] = 50 + i;
+        if (inFile(fd, i * PAGE + 1) == 50 + i) still++;
+    }
+    munmap((void *)a, PAGE), munmap((void *)(a + 3 * PAGE), 2 * PAGE), munmap((void *)(a + 10 * PAGE), 6 * PAGE);
+    int after = 0;
+    for (int i = 0; i < M; i++) {
+        byte *b = mmap(0, PAGE, R | W, PRIVATE | ANON, -1, 0);
+        if (b[0] == 0 && b[PAGE - 1] == 0 && taken[i][9] == 0xEE) after++;
+        memset(b, 0xDD, PAGE);
+        munmap(taken[i], PAGE), munmap(b, PAGE);
+    }
+    for (int i = 0; i < N; i++) if (inFile(fd, i * PAGE) == i + 1) kept++;
+    return ends(fd, ((all * 100 + kept) * 100 + still) * 100 + after);
+}
+// Memory of its own put over the middle of it.
+int asked_put_over(void) {
+    int fd = made(8);
+    volatile byte *a = mapped(fd, 8, R | W, 0);
+    byte *over = mmap((void *)(a + PAGE), 2 * PAGE, R | W, PRIVATE | ANON | FIXED, -1, 0);
+    int all = BIT(0, over == a + PAGE && over[0] == 0 && over[2 * PAGE - 1] == 0);
+    memset(over, 0xEE, 2 * PAGE);
+    int kept = 0;
+    for (int i = 0; i < 8; i++) kept += inFile(fd, i * PAGE) == i + 1;
+    all |= BIT(1, kept == 8) | BIT(2, a[0] == 1 && a[3 * PAGE] == 4 && a[PAGE] == 0xEE);
+    a[7 * PAGE] = 70;
+    all |= BIT(3, inFile(fd, 7 * PAGE) == 70) | BIT(4, munmap((void *)a, 8 * PAGE) == 0);
+    byte *b = mmap(0, 32 * PAGE, R | W, PRIVATE | ANON, -1, 0);
+    memset(b, 0xDD, 32 * PAGE);
+    kept = 0;
+    for (int i = 0; i < 7; i++) kept += inFile(fd, i * PAGE) == i + 1;
+    all |= BIT(5, kept == 7);
+    munmap(b, 32 * PAGE);
+    return ends(fd, all);
+}
+// What one thread writes and then names, as a database does, read by another that goes by the name.
+enum { SLOTS = 64, ROUNDS = 20000 };
+static int shared_fd;
+static void *reads(void *nothing) {
+    volatile unsigned *head = (unsigned *)mapped(shared_fd, 1, R | W, 0);
+    volatile unsigned *body = (unsigned *)mapped(shared_fd, 2, R, PAGE);
+    unsigned wrong = 0, last = 0;
+    while (last < ROUNDS) {
+        unsigned named = *head;
+        __sync_synchronize();
+        if (named < last || (named && body[named % SLOTS * 16] < named)) wrong++;
+        last = named;
+        head[1] = named;
+    }
+    munmap((void *)head, PAGE), munmap((void *)body, 2 * PAGE);
+    return (void *)(unsigned long)wrong;
+}
+int asked_by_another_thread(void) {
+    void *other, *wrong;
+    shared_fd = made(3);
+    volatile unsigned *head = (unsigned *)mapped(shared_fd, 1, R | W, 0);
+    volatile unsigned *body = (unsigned *)mapped(shared_fd, 2, R | W, PAGE);
+    head[0] = head[1] = 0;
+    for (unsigned i = 0; i < SLOTS; i++) body[i * 16] = 0;
+    pthread_create(&other, 0, reads, 0);
+    for (unsigned i = 1; i <= ROUNDS; i++) {
+        while (head[1] + SLOTS / 2 < i) __sync_synchronize();
+        body[i % SLOTS * 16] = i;
+        __sync_synchronize();
+        *head = i;
+    }
+    pthread_join(other, &wrong);
+    munmap((void *)head, PAGE), munmap((void *)body, 2 * PAGE);
+    return ends(shared_fd, 1000 + (int)(unsigned long)wrong);
+}
+#ifndef __arm__
+#define SAY(name) printf(#name " %d\n", asked_##name())
+int main(void) {
+    SAY(one_memory), SAY(grown), SAY(to_write), SAY(from_a_page_on), SAY(in_parts), SAY(put_over), SAY(by_another_thread);
+}
+#endif
+"""
+
+
+@tier("mac")
+def check_a_file_mapped_shared_is_the_file() -> None:
+    """Two shared mappings of a file are one memory, and the file: in a program of ours, as the Mac's kernel has it.
+
+    The same source is built for the Mac and for an armv7 guest. A mapping was a copy of the file here, read in as it
+    was made and written back by msync, munmap and the next mapping: what one thread wrote through one of them, another
+    that had its own never saw, and the older of two copies could go over the newer in the file. A database that maps
+    its file once more as it grows, and has its readers follow a number in the first page, read a top that named nothing
+    and ended the app. The host's pages are four of the guest's: a part given back, or covered by other memory, may not
+    take the file's bytes with it, nor put anything of its own in the file."""
+    print("\na file mapped shared is the file")
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp)
+        (where / "a.c").write_text(_FILE_MAPPED_SHARED)
+        clang = ["xcrun", "clang", "-Os", "-w", f'-DWHERE="{where}"', str(where / "a.c")]
+        phone = ["xcrun", "-sdk", "iphoneos", *clang[1:], "-arch", "armv7", "-miphoneos-version-min=8.0"]
+        for argv in ([*clang, "-o", str(where / "mac")], [*phone, "-c", "-o", str(where / "a.o")]):
+            subprocess.run(argv, check=True, capture_output=True, timeout=120)
+        wanted = subprocess.run(["xcrun", "nm", "-uj", str(where / "a.o")], capture_output=True, text=True).stdout.split()
+        (where / "libSystem.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: /usr/lib/libSystem.B.dylib\nexports:\n"
+            f"  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, {', '.join(wanted)} ]\n...\n")
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-dynamiclib",
+                        "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
+                        str(where / "a.o"), str(where / "libSystem.tbd"), "-o", str(where / "a.dylib")], check=True,
+                       capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
+                       capture_output=True, timeout=120)
+        said = subprocess.run([str(where / "mac")], capture_output=True, text=True, timeout=120).stdout
+        want = {k: int(v) for k, v in re.findall(r"^(\w+) (-?\d+)$", said, re.M)}
+        names = subprocess.run(["xcrun", "nm", str(where / "a.dylib")], capture_output=True, text=True).stdout
+        at = {n: "0x" + a for a, n in re.findall(r"^([0-9a-f]+) . _asked_(\w+)$", names, re.M)}
+        check("the Mac's own are one memory", (want.get("one_memory"), want.get("by_another_thread")), (511, 1000))
+        for name, value in want.items():
+            try:
+                r = subprocess.run([str(M32RUN), str(where / "a.i32"), "--classes", "0", "--guestcall", at[name]],
+                                   capture_output=True, text=True, errors="replace", timeout=90)
+                word = re.search(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", re.sub(r"\033\[[0-9;]*m", "", r.stdout))
+                got = int(word[1].replace("zero", "0"), 0) if word else (r.returncode, r.stderr[-300:])
+            except subprocess.TimeoutExpired:
+                got = "no answer in 90 s"
+            check(f"the guest's {name.replace('_', ' ')}", got, value)
+        check("every one of them was asked", sorted(at), sorted(want))

@@ -1142,6 +1142,7 @@ void GuestMappings::init(GuestMemory* memory, uint32_t base, uint32_t size) {
     none_.clear();
     pads_.clear();
     enforce_ = false;
+    dropFiles();
 }
 
 void GuestMappings::take(uint32_t addr, uint32_t length) {
@@ -1195,6 +1196,10 @@ uint32_t GuestMappings::map(uint32_t at, uint32_t length, bool zeroed) {
         // MAP_FIXED replaces whatever is there, which is how an aligned
         // allocation is trimmed to size and how a reservation is committed.
         unmap(addr, static_cast<uint32_t>(want));
+        const uint32_t hp = static_cast<uint32_t>(memory_->hostPageSize());
+        for (auto it = file_pages_.lower_bound(addr / hp * hp);
+             it != file_pages_.end() && it->first < static_cast<uint64_t>(addr) + want;)
+            keepAsACopy((it++)->first);
         take(addr, static_cast<uint32_t>(want));
     } else {
         size_t pick = free_.size();
@@ -1224,6 +1229,15 @@ uint32_t GuestMappings::map(uint32_t at, uint32_t length, bool zeroed) {
     return addr;
 }
 
+uint32_t GuestMappings::holeOnAHostPage(uint64_t length) const {
+    const uint64_t hp = memory_->hostPageSize();
+    for (const Span& s : free_) {
+        const uint64_t at = (static_cast<uint64_t>(s.addr) + hp - 1) / hp * hp;
+        if (at + length <= static_cast<uint64_t>(s.addr) + s.size) return static_cast<uint32_t>(at);
+    }
+    return 0;
+}
+
 uint32_t GuestMappings::mapClosed(uint32_t length) {
     if (!memory_ || length == 0) return 0;
     const uint64_t hp = memory_->hostPageSize();
@@ -1234,14 +1248,7 @@ uint32_t GuestMappings::mapClosed(uint32_t length) {
         ++exhaustions_;
         return 0;
     }
-    uint32_t addr = 0;
-    for (const Span& s : free_) {
-        const uint64_t at = (static_cast<uint64_t>(s.addr) + hp - 1) / hp * hp;
-        if (at + want <= static_cast<uint64_t>(s.addr) + s.size) {
-            addr = static_cast<uint32_t>(at);
-            break;
-        }
-    }
+    const uint32_t addr = holeOnAHostPage(want);
     if (!addr) {
         ++exhaustions_;
         return 0;
@@ -1295,6 +1302,8 @@ void GuestMappings::applyClosed(uint64_t lo, uint64_t hi) {
             want = it != none_.begin() && std::prev(it)->second >= pg + hp;
         }
         const uint32_t page = static_cast<uint32_t>(pg);
+        // A file's pages open again only as the file was opened.
+        if (file_pages_.count(page)) want = false;
         const bool is = closed_pages_.count(page) != 0;
         if (want == is) continue;
         if (want) {
@@ -1390,6 +1399,109 @@ void GuestMappings::unmapHost(uint32_t at, uint32_t length) {
     unmap(first, static_cast<uint32_t>((static_cast<uint64_t>(at) + length + hp - 1) / hp * hp - first));
 }
 
+uint32_t GuestMappings::mapFile(int fd, uint64_t offset, uint32_t length, bool write, int* error) {
+    *error = EINVAL;
+    if (!memory_ || length == 0 || offset % kPageSize) return 0;
+    const uint64_t hp = memory_->hostPageSize();
+    const uint32_t into = static_cast<uint32_t>(offset % hp);
+    const uint64_t told =
+        (static_cast<uint64_t>(length) + kPageSize - 1) & ~static_cast<uint64_t>(kPageSize - 1);
+    const uint64_t want = (into + told + hp - 1) / hp * hp;
+    const uint32_t at = want > size_ ? 0 : holeOnAHostPage(want);
+    if (!at) {
+        ++exhaustions_;
+        *error = ENOMEM;
+        return 0;
+    }
+    if (!memory_->filePages(at, fd, offset - into, static_cast<uint32_t>(want), write)) {
+        *error = errno;
+        return 0;
+    }
+    take(at, static_cast<uint32_t>(want));
+    live_[at + into] = static_cast<uint32_t>(told);
+    used_ += static_cast<uint32_t>(told);
+    for (uint64_t pg = at; pg < at + want; pg += hp) file_pages_[static_cast<uint32_t>(pg)] = write;
+    return at + into;
+}
+
+bool GuestMappings::syncFiles(uint32_t addr, uint32_t length, int flags) {
+    const uint32_t hp = memory_ ? static_cast<uint32_t>(memory_->hostPageSize()) : 0;
+    if (!hp || file_pages_.empty()) return true;
+    const uint64_t end = static_cast<uint64_t>(addr) + length;
+    for (auto it = file_pages_.lower_bound(addr / hp * hp); it != file_pages_.end() && it->first < end;) {
+        const uint32_t from = it->first;
+        uint64_t to = from;
+        for (; it != file_pages_.end() && it->first == to && to < end; ++it) to += hp;
+        if (::msync(memory_->host(from), static_cast<size_t>(to - from), flags) != 0) return false;
+    }
+    return true;
+}
+
+bool GuestMappings::openFilesToWrites(uint32_t addr, uint32_t length) {
+    const uint32_t hp = memory_ ? static_cast<uint32_t>(memory_->hostPageSize()) : 0;
+    if (!hp || file_pages_.empty()) return true;
+    const uint64_t end = static_cast<uint64_t>(addr) + length;
+    for (auto it = file_pages_.lower_bound(addr / hp * hp); it != file_pages_.end() && it->first < end; ++it) {
+        if (it->second) continue;
+        if (!memory_->openPages(it->first, hp)) return false;
+        it->second = true;
+    }
+    return true;
+}
+
+void GuestMappings::dropFiles() {
+    if (!memory_) return;
+    for (const auto& [page, write] : file_pages_)
+        memory_->freshPages(page, static_cast<uint32_t>(memory_->hostPageSize()));
+    file_pages_.clear();
+}
+
+bool GuestMappings::anyLive(uint64_t lo, uint64_t hi) const {
+    auto it = live_.lower_bound(static_cast<uint32_t>(hi));
+    if (it == live_.begin()) return false;
+    --it;
+    return static_cast<uint64_t>(it->first) + it->second > lo;
+}
+
+void GuestMappings::giveBack(uint32_t lo, uint32_t hi) {
+    const uint32_t hp = static_cast<uint32_t>(memory_->hostPageSize());
+    uint64_t at = lo;
+    for (auto it = file_pages_.lower_bound(lo / hp * hp); it != file_pages_.end() && it->first < hi;) {
+        const uint32_t page = it->first;
+        if (page > at) give(static_cast<uint32_t>(at), static_cast<uint32_t>(page - at));
+        // As many of them as lie side by side and are done with, at once.
+        uint64_t end = page;
+        while (it != file_pages_.end() && it->first == end && end < hi && !anyLive(end, end + hp)) {
+            it = file_pages_.erase(it);
+            end += hp;
+        }
+        if (end > page) {
+            memory_->freshPages(page, static_cast<uint32_t>(end - page));
+            give(page, static_cast<uint32_t>(end - page));
+        } else {
+            end += hp;
+            ++it;
+        }
+        at = end;
+    }
+    if (at < hi) give(static_cast<uint32_t>(at), static_cast<uint32_t>(hi - at));
+}
+
+void GuestMappings::keepAsACopy(uint32_t page) {
+    const uint32_t hp = static_cast<uint32_t>(memory_->hostPageSize());
+    std::vector<uint8_t> now(hp);
+    // Read by the kernel: past the end of the file there is nothing to read,
+    // and a load there is a fault.
+    vm_size_t got = 0;
+    vm_read_overwrite(mach_task_self(), reinterpret_cast<vm_address_t>(memory_->host(page)), hp,
+                      reinterpret_cast<vm_address_t>(now.data()), &got);
+    memory_->freshPages(page, hp);
+    memcpy(memory_->host(page), now.data(), hp);
+    file_pages_.erase(page);
+    for (uint64_t g = page; g < static_cast<uint64_t>(page) + hp; g += kPageSize)
+        if (!anyLive(g, g + kPageSize)) give(static_cast<uint32_t>(g), kPageSize);
+}
+
 bool GuestMappings::unmap(uint32_t addr, uint32_t length) {
     if (!memory_ || length == 0) return true;
     uint32_t lo = addr & ~(kPageSize - 1);
@@ -1449,7 +1561,7 @@ bool GuestMappings::unmap(uint32_t addr, uint32_t length) {
         live_.erase(it);
         if (cut_lo > s) live_[s] = cut_lo - s;
         if (e > cut_hi) live_[cut_hi] = e - cut_hi;
-        give(cut_lo, cut_hi - cut_lo);
+        giveBack(cut_lo, cut_hi);
         used_ -= cut_hi - cut_lo;
         it = live_.upper_bound(cut_lo);
     }

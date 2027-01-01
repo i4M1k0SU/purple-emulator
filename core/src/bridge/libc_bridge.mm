@@ -1499,6 +1499,7 @@ void LibcBridge::closeOpenFiles() {
         if (m.fd >= 0) ::close(m.fd);
     }
     file_maps_.clear();
+    mappings_.dropFiles();
 
     // SQLite first, and its statements ahead of its connections, because
     // sqlite3_close refuses a connection that still has one prepared --

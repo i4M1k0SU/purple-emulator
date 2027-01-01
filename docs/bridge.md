@@ -1955,6 +1955,23 @@ way or the other by what was there. `IOS32_MALLOC_LEFT=1` fills such a block wit
 of freed sixteen-byte blocks held (`mallocLeft`), to see whether that is what a run goes
 wrong by; [debugging.md](debugging.md).
 
+A file mapped shared is the file (`GuestMappings::mapFile`,
+`GuestMemory::filePages`, `check_a_file_mapped_shared_is_the_file`): the host
+maps its pages into the guest's window, so that a store through one mapping is
+there for every other and for read(2), at once and on every thread. A host's
+page is four of the guest's, and the file's place in one is the guest's too: a
+mapping from the file's second page on begins at a second guest page, and what
+is over at its ends is nobody's. A host page given back in parts goes when the
+last of it does, with fresh memory in its place, so that nothing the guest puts
+there next is written into the file; and one the guest maps something of its own
+over, with MAP_FIXED, keeps what it showed and is a copy from there on. What was
+opened to be read alone cannot be mapped to be written, nor made so by mprotect.
+What is not the device's: a shared mapping put at an address of the guest's own
+with MAP_FIXED is a copy of the file still, written back by msync, by munmap and
+before the next mapping of that file; mprotect takes nobody's access to a file's
+pages away; and past the end of a file a mapping faults from the next 16 KB on, not
+from the next 4. A private mapping is a copy too, read in whole.
+
 A directory is listed as the device's volume, HFSX, listed it (`hfsListing` in
 `libc_bridge/heap_mmap.mm`, `check_a_directory_lists_as_the_devices_did`):
 "." and ".." first, then every name decomposed as HFS+ kept it and in the

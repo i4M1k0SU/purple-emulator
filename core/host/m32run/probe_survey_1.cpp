@@ -135,10 +135,8 @@
                     }
                     ::remove(ppath.c_str());
                 }
-                // Two shared mappings of one file see each other's bytes
-                // through it -- the first is written back before the second
-                // reads -- and a shared mapping of some other file is not
-                // written back for it.
+                // Two shared mappings of one file see each other's bytes, and
+                // whoever reads the file sees them with nothing written back.
                 {
                     const std::string dir(tmpdir && *tmpdir ? tmpdir : "/tmp");
                     const std::string a_path = dir + "/ios32-mmap-a.bin",
@@ -162,14 +160,14 @@
                     }
                     const uint32_t fa2 = call("_open", {pa, 0});
                     const uint32_t ma2 = call("_mmap", {0, 64, 1, 1, fa2, 0, 0});
-                    char b_now[2] = {1, 1};
+                    char b_now[2] = {};
                     if (FILE* f = ::fopen(b_path.c_str(), "rb")) {
-                        if (::fread(b_now, 1, 2, f) != 2) b_now[0] = 1;
+                        if (::fread(b_now, 1, 2, f) != 2) b_now[0] = 0;
                         ::fclose(f);
                     }
-                    num("a second mapping of a file sees the first's bytes, and another file is left",
+                    num("a second mapping of a file sees the first's bytes, and so does a read",
                         ma2 && ma2 != 0xFFFFFFFFu && memcmp(memory.host(ma2), "AB", 2) == 0 &&
-                            b_now[0] == 0);
+                            memcmp(b_now, "CD", 2) == 0);
                     for (uint32_t m : {ma, mb, ma2}) call("_munmap", {m, 64});
                     for (uint32_t f : {fa, fb, fa2}) call("_close", {f});
                     ::remove(a_path.c_str());
