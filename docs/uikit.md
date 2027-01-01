@@ -2398,6 +2398,17 @@ answers with the size it has (`bar_views.mm`). No app that knew the method was b
 a bar, and a view it laid out by constraints is left to them. A navigation bar makes no view
 but the title higher than itself, which an iPhone 5 does.
 
+A space beside such a view. An app of iOS 7 put one of less than nothing before a button at
+the end of a navigation bar, to bring it nearer: on an iPhone 5 a view 16 points in stands 6
+in after one of -10, and 26 after one of 10, and between two views a space of 10 makes the 8
+there are 10 (`fw.navrow.*`, `tools/devprobe/cases/fw_nav_bar_row.m`). UIKit of iOS 26 brings
+nothing nearer. A space is a thing of the bar's to it as a button is, 8 points wide at the
+least, and where the ground of a view beside it is hidden, as it is here, it stands 12 from
+that besides. The view stood 36 points in, two with 10 between them stood 34 apart, and a title
+between two such ends was cut or not there at all. A space whose own ground is hidden is
+nothing: the view stands 16 in, and two stand 12 apart. So the launcher hides it where that is
+nearer to what the space says (`GuestTransition.settleSpaces`).
+
 ### A full toolbar
 
 An iPhone 5 puts nothing of a toolbar's away. Its items begin 12 points from the end, or 16

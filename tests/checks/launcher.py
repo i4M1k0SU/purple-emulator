@@ -5136,7 +5136,9 @@ enum Ios32Runtime {
     /// The first of a bar's parts, which the bridge makes; nil for one the app has taken out.
     nonisolated(unsafe) static var ground: UIView?
     static func ground(ofABar bar: UIView) -> UIView? { ground }
+    static func isAFixedSpace(_ item: UIBarButtonItem) -> Bool { item is Space }
 }
+final class Space: UIBarButtonItem {}
 /// A toolbar as apps of the era made one to put two buttons at an end of a bar.
 final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
 /// As a window answers that nobody gave a tint.
@@ -5238,6 +5240,34 @@ final class Untinted: UIView { override var tintColor: UIColor! { get { nil } se
     search.tintColor = green
     GuestTransition.ask(search)
     print("search tinted | \(word(search.barTintColor))")
+
+    /// "v" a view of the app's, "w" words, a number a space so wide; the numbers a bar leaves out at
+    /// either end of it.
+    func spaces(_ row: String) {
+        func items() -> [UIBarButtonItem] {
+            row.split(separator: " ").map { one in
+                if one == "v" { return UIBarButtonItem(customView: UIView()) }
+                guard let width = Double(one) else { return UIBarButtonItem(title: "w", style: .plain, target: nil, action: nil) }
+                let space = Space(barButtonSystemItem: .fixedSpace, target: nil, action: nil)
+                space.width = width
+                return space
+            }
+        }
+        let bar = UINavigationBar(frame: CGRect(x: 0, y: 0, width: 320, height: 44)), title = UINavigationItem(title: "")
+        title.leftBarButtonItems = items()
+        title.rightBarButtonItems = items()
+        bar.items = [title]
+        GuestTransition.ask(bar)
+        let out = [title.leftBarButtonItems, title.rightBarButtonItems].map { end in
+            (end ?? []).filter { item in
+                guard #available(iOS 26.0, *), item is Space else { return false }
+                return item.hidesSharedBackground
+            }.map { String(Int($0.width)) }.joined(separator: " ")
+        }
+        print("spaces \(row) | \(out[0] == out[1] ? out[0] : "\(out)")")
+    }
+    for row in ["-10 v", "12 v", "13 v", "-10 w", "1 w", "v 36 v", "v 37 v", "v 24 w", "w 24 v", "v 25 w", "w -10 w",
+                "-10 13 v", "v 30 5 v", "v 10"] { spaces(row) }
 }
 MainActor.assumeIsolated { run() }
 """
@@ -5257,7 +5287,7 @@ def check_an_old_bar_is_drawn_in_the_colour_the_app_gave_it() -> None:
     print("\nan old bar is drawn in the colour the app gave it")
     chrome = read_source("ios32/GuestChrome.swift")
     cut = "".join(_swift_member(chrome, f"    private static func {start}") + "\n" for start in (
-        "settleItems(", "makeOpaque(_ bar: UIToolbar, of", "standOnItsGround(", "eraTint(", "letThrough(",
+        "settleItems(", "settleSpaces(", "makeOpaque(_ bar: UIToolbar, of", "standOnItsGround(", "eraTint(", "letThrough(",
         "makeOpaque(_ bar: UISearchBar) {", "makeOpaque(_ bar: UINavigationBar) {",
         "keepItsOwnLook(_ bar: UINavigationBar,", "keepItsOwnLook(_ bar: UIToolbar,", "picture(of bar: UIToolbar)",
         "standingOnItsFoot(")) + next(
@@ -5296,6 +5326,16 @@ def check_an_old_bar_is_drawn_in_the_colour_the_app_gave_it() -> None:
           [said.get(f"tool {k}") for k in ("held, seen through", "held, seen through, built against iOS 7")],
           ["plain, above", "plain, behind"])
     check("a search bar wears its tint too", said.get("search tinted"), "green")
+    left_out = {row: said.get(f"spaces {row}") for row in (
+        "-10 v", "12 v", "13 v", "-10 w", "1 w", "v 36 v", "v 37 v", "v 24 w", "w 24 v", "v 25 w", "w -10 w",
+        "-10 13 v", "v 30 5 v", "v 10")}
+    check("a space at the end of a navigation bar is left out where it would take more than it says too much",
+          [left_out.get(k) for k in ("-10 v", "12 v", "13 v", "-10 w", "1 w")], ["-10", "12", "", "-10", ""])
+    check("...and one between two items, 12 a view's side more than it says, where that is further off than none",
+          [left_out.get(k) for k in ("v 36 v", "v 37 v", "v 24 w", "w 24 v", "v 25 w", "w -10 w")],
+          ["36", "", "24", "24", "", ""])
+    check("...by the items beside it, whatever spaces are between, or none",
+          [left_out.get(k) for k in ("-10 13 v", "v 30 5 v", "v 10")], ["-10", "30 5", "10"])
 
 
 _NEW_ROOTS_SWIFT = r"""// Written by tests/checks/launcher.py,

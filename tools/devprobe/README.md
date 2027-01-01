@@ -771,6 +771,10 @@ device says before a run; a case under fixed conditions reads none of it.
   before the bar is shown and after, and fitted. The cases `fw_itemview_nav_one`,
   `fw_itemview_nav_two`, `fw_itemview_title`, `fw_itemview_tool_one` and
   `fw_itemview_tool_two` (docs/uikit.md, "A view given to a bar").
+- `cases/fw_nav_bar_row.m` (device), `fw.navrow.*`: where a navigation bar puts the
+  items at its ends and its title, by what they are and what spaces are among them,
+  one of less than nothing too. The cases `fw_navrow_views` and `fw_navrow_systems`
+  (docs/uikit.md, "A view given to a bar").
 - `cases/fw_crowded_toolbar.m` (device), `fw.crowd.*`: where the items of a toolbar
   lie, and whether any is put away, by how wide and how high they are and what
   spaces are between them, and after others are set. The cases

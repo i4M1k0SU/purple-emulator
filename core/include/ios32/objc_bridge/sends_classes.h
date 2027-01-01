@@ -323,6 +323,8 @@ public:
     // The view a bar tells of as its ground, to paint it on where UIKit draws none; null for one an
     // app has taken out. See control_parts.mm.
     void* groundOfABar(void* bar);
+    // Whether a bar's item is a space that does not grow, which an item does not tell.
+    bool isAFixedSpace(void* item);
 private:
     bool chrome_settle_pending_ = false;
     // The screen a guest has just presented, settled on the turn after. See

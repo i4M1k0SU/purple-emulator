@@ -655,6 +655,9 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// Main thread only.
 + (nullable UIView *)groundOfABar:(UIView *)bar;
 
+/// Whether an item of a bar is a space that does not grow. Main thread only.
++ (BOOL)isAFixedSpace:(UIBarButtonItem *)item;
+
 /// Whether an app's Info.plist hides its status bar, read before the app is
 /// launched: UIStatusBarHidden in the spelling that applies to the device the
 /// app is told it is, as the other keys read before a launch are. Once the
