@@ -929,10 +929,11 @@
     //
     // So the index is clamped rather than the app's stack guessed at: an
     // in-range index is untouched, and every out-of-range one lands where the
-    // era's own tolerance put it instead of losing the view.
+    // era's own tolerance put it instead of losing the view. A bar's is one in the
+    // list the app was told, which is not UIKit's: Ios32PutsIntoABar reads it.
     if ((cs.more & CachedSel::kLateCase) &&
         strcmp(sel_name, "insertSubview:atIndex:") == 0 && types.size() == 4 &&
-        receiver && [(id)receiver isKindOfClass:[UIView class]]) {
+        receiver && [(id)receiver isKindOfClass:[UIView class]] && !Ios32IsABar((UIView*)receiver)) {
         if (Ios32PartsOfASearchBar((UIView*)receiver))
             storage[3] = static_cast<uint64_t>(
                 Ios32PlaceAmongParts((UIView*)receiver, static_cast<int64_t>(storage[3])));

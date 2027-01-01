@@ -6,7 +6,8 @@
 // Whether a view is one of UIKit's own private views, which no app of the
 // guest's era could have known: the Objective-C ones are spelled with a
 // leading _UI, and the ones UIKit now writes in Swift carry its module in
-// their mangled name (_TtCC5UIKit20ScrollEdgeEffectView12BackdropView).
+// their mangled name (_TtCC5UIKit20ScrollEdgeEffectView12BackdropView) or before a
+// dot (UIKit.NavigationBarContentView).
 // Old UIKit's private views had neither spelling. The spelling is read
 // because nothing published says whether a class is UIKit's own and
 // unpublished; it names no class, and the SDK declares no class whose name
@@ -15,6 +16,7 @@ static bool uikitPrivateView(const void* view) {
     const char* n = object_getClassName((id)view);
     if (!n) return false;
     if (n[0] == '_' && n[1] == 'U' && n[2] == 'I') return true;
+    if (strncmp(n, "UIKit.", 6) == 0) return true;
     if (strncmp(n, "_Tt", 3) != 0) return false;
     const char* m = strstr(n, "5UIKit");
     return m && m - n < 8;

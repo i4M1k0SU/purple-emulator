@@ -5098,6 +5098,9 @@ enum Ios32Runtime {
     nonisolated(unsafe) static var seven = false
     static func barIsSeenThrough(_ bar: UIView) -> Bool { seen }
     static func guestDrawsBehindItsBars() -> Bool { seven }
+    /// The first of a bar's parts, which the bridge makes; nil for one the app has taken out.
+    nonisolated(unsafe) static var ground: UIView?
+    static func ground(ofABar bar: UIView) -> UIView? { ground }
 }
 /// A toolbar as apps of the era made one to put two buttons at an end of a bar.
 final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
@@ -5161,20 +5164,22 @@ final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
               _ dress: (UIToolbar) -> Void = { _ in }) {
         Ios32Runtime.seen = seen
         Ios32Runtime.seven = seven
+        Ios32Runtime.ground = UIView()
         let holder = held ? UINavigationController(rootViewController: UIViewController()) : nil
         bar.frame = CGRect(x: 0, y: 0, width: 320, height: 44)
         if holder == nil { around.addSubview(bar) }
         dress(bar)
         GuestTransition.ask(bar, of: holder)
         // Up to iOS 26 the bar draws its appearance itself.
-        var ground = bar.backgroundColor
+        var ground = Ios32Runtime.ground?.backgroundColor
         if #unavailable(iOS 26.0) {
             ground = bar is Cleared || !(0...2).contains(bar.barStyle.rawValue) ? nil
                 : bar.standardAppearance.backgroundImage.map { UIColor(patternImage: $0) }
                 ?? bar.standardAppearance.backgroundColor
         }
         print("tool \(what) | \(word(ground)), \(bar.isTranslucent ? "behind" : "above")"
-              + (bar.standardAppearance.backgroundImage != nil ? ", drawn by UIKit too" : ""))
+              + (bar.standardAppearance.backgroundImage != nil ? ", drawn by UIKit too" : "")
+              + (bar.backgroundColor != nil ? ", its own \(word(bar.backgroundColor))" : ""))
         bar.removeFromSuperview()
     }
     tool("tinted") { $0.tintColor = green }
@@ -5184,6 +5189,8 @@ final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
     tool("a picture") { $0.setBackgroundImage(picture(), forToolbarPosition: .any, barMetrics: .default) }
     tool("one that draws nothing", Cleared()) { $0.tintColor = green }
     tool("a style of none") { $0.barStyle = UIBarStyle(rawValue: -1)! }
+    tool("a ground of its own") { $0.backgroundColor = green }
+    tool("a ground of its own, built against iOS 7", seven: true) { $0.backgroundColor = green }
 
     Ios32Runtime.seven = false
     let search = UISearchBar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
@@ -5238,6 +5245,9 @@ def check_an_old_bar_is_drawn_in_the_colour_the_app_gave_it() -> None:
           ["green, above", "black at 6, behind", "picture, above, drawn by UIKit too"])
     check("...but for one the app cleared", [said.get(f"tool {k}") for k in ("one that draws nothing", "a style of none")],
           ["none, above"] * 2)
+    check("...under which a colour of the bar's own is not seen, until iOS 7, which has it for the ground",
+          [said.get(f"tool a ground of its own{k}") for k in ("", ", built against iOS 7")],
+          ["plain, above, its own green", "none, above, its own green"])
     check("a navigation controller's page ends above its toolbar until iOS 7, whatever the toolbar asked",
           [said.get(f"tool {k}") for k in ("held, seen through", "held, seen through, built against iOS 7")],
           ["plain, above", "plain, behind"])

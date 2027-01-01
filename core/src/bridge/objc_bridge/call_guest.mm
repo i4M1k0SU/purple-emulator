@@ -433,38 +433,6 @@ static void makeTheEraDatePicker(id made, const CGRect* asked, NSCoder* coder) {
     }
 }
 
-// What a picker's wheels turn on, for an app built before iOS 7.
-//
-// Its picker was opaque: a white drum in a frame of its own, whatever stood
-// behind it. An iPhone of iOS 9 draws it so for an app linked against 4.3 or
-// 6.1, with a backgroundColor of clear as well, and clear for one linked
-// against 7.0 (tools/devprobe, fw.picker.*). Today's is always clear, so its
-// black rows were lost on whatever dark view the app had put it over -- an
-// action sheet's panel, most often. Such a picker is given a white ground
-// below its wheels as it is made, a layer and no view, so that the app finds
-// the subviews it would have; a date picker's wheels are a UIPickerView of
-// UIKit's own, made with it, and come this way too.
-static char kIos32PickerGround;
-
-static void groundTheEraPicker(UIView* made) {
-    const double sdk = guestLinkedSdkTold();
-    if (!made || sdk >= 7.0 || !madeForTheGuest(made)) return;
-    if (objc_getAssociatedObject(made, &kIos32PickerGround)) return;
-    CALayer* ground = [CALayer layer];
-    ground.backgroundColor = UIColor.whiteColor.CGColor;
-    ground.actions = @{@"bounds" : NSNull.null, @"position" : NSNull.null};
-    ground.frame = made.layer.bounds;
-    [made.layer insertSublayer:ground atIndex:0];
-    objc_setAssociatedObject(made, &kIos32PickerGround, ground, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-static void layTheEraPickersGround(UIView* picker) {
-    CALayer* ground = objc_getAssociatedObject(picker, &kIos32PickerGround);
-    if (!ground) return;
-    ground.frame = picker.layer.bounds;
-    if (picker.layer.sublayers.firstObject != ground) [picker.layer insertSublayer:ground atIndex:0];
-}
-
 // The grey a text field's placeholder is written in, for an app built before iOS 7.
 //
 // It was one light grey, whatever the field lay on: an iPhone of iOS 9 writes it in white
@@ -1698,6 +1666,103 @@ static void installTheSearchBarsParts(void) {
     }));
 }
 
+// What an app puts into a bar goes where it was told that place is, and stays there: see
+// Ios32PutsIntoABar. In UIKit's own methods and not at the app's send, as an app that kept its
+// picture at the back exchanged them for its own, and sends UIKit's under a name of its own.
+static void installTheBarsParts(Class bar) {
+    static thread_local bool within = false;
+    // A view of the app's, or an item it was told of that is in no such place.
+    auto apps = [](UIView* self, UIView* view) {
+        if (within || !NSThread.isMainThread || !view || [view isKindOfClass:Ios32BarGround.class]) return false;
+        if (objc_getAssociatedObject(view, &kIos32ToldOfInABar)) return view.superview != self;
+        return ios32SlotOf(view) || (theGuestHolds(view) && !uikitPrivateView((const void*)view));
+    };
+    struct Within {
+        Within() { within = true; }
+        ~Within() { within = false; }
+    };
+    for (SEL sel : {@selector(addSubview:), @selector(bringSubviewToFront:), @selector(sendSubviewToBack:)}) {
+        IMP const own = uikitsOwn(bar, sel);
+        putInPlace(bar, sel, imp_implementationWithBlock(^(UIView* self, UIView* view) {
+            const bool ours = apps(self, view);
+            std::optional<Within> inside;
+            if (ours) inside.emplace();
+            if (ours) Ios32PutsIntoABar(self, sel, view, nullptr, nullptr);
+            ((void (*)(id, SEL, id))own)(self, sel, view);
+            if (ours) Ios32SettleABar(self);
+        }));
+    }
+    for (SEL sel : {@selector(insertSubview:belowSubview:), @selector(insertSubview:aboveSubview:)}) {
+        IMP const own = uikitsOwn(bar, sel);
+        putInPlace(bar, sel, imp_implementationWithBlock(^(UIView* self, UIView* view, UIView* beside) {
+            const bool ours = apps(self, view);
+            std::optional<Within> inside;
+            if (ours) inside.emplace();
+            if (ours) Ios32PutsIntoABar(self, sel, view, &beside, nullptr);
+            ((void (*)(id, SEL, id, id))own)(self, sel, view, beside);
+            if (ours) Ios32SettleABar(self);
+        }));
+    }
+    SEL const at = @selector(insertSubview:atIndex:), lay = @selector(layoutSubviews);
+    IMP const inserts = uikitsOwn(bar, at), lays = uikitsOwn(bar, lay);
+    putInPlace(bar, at, imp_implementationWithBlock(^(UIView* self, UIView* view, NSInteger index) {
+        const bool ours = apps(self, view);
+        std::optional<Within> inside;
+        if (ours) inside.emplace();
+        if (ours) Ios32PutsIntoABar(self, at, view, nullptr, &index);
+        ((void (*)(id, SEL, id, NSInteger))inserts)(self, at, view, index);
+        if (ours) Ios32SettleABar(self);
+    }));
+    putInPlace(bar, lay, imp_implementationWithBlock(^(UIView* self) {
+        ((void (*)(id, SEL))lays)(self, lay);
+        Ios32SettleABar(self);
+    }));
+    SEL const hit = @selector(hitTest:withEvent:);
+    IMP const hits = uikitsOwn(bar, hit);
+    putInPlace(bar, hit, imp_implementationWithBlock(^UIView*(UIView* self, CGPoint point, UIEvent* event) {
+        UIView* const uikits = ((UIView* (*)(id, SEL, CGPoint, id))hits)(self, hit, point, event);
+        return Ios32TouchedUnderTheItems(self, uikits, point, event) ?: uikits;
+    }));
+}
+
+// The app's page controls have the dots it knew: see Ios32SettleTheDots.
+static void installTheErasDots(void) {
+    Class const pages = [UIPageControl class];
+    auto apps = [](UIPageControl* control) {
+        return ios32DotsOf(control) || (ofTheClassOrTheGuests(control, [UIPageControl class]) && madeForTheGuest(control));
+    };
+    for (SEL sel : {@selector(setNumberOfPages:), @selector(setCurrentPage:)}) {
+        IMP const own = uikitsOwn(pages, sel);
+        putInPlace(pages, sel, imp_implementationWithBlock(^(UIPageControl* self, NSInteger now) {
+            ((void (*)(id, SEL, NSInteger))own)(self, sel, now);
+            if (apps(self)) Ios32SettleTheDots(self, false);
+        }));
+    }
+    for (SEL sel : {@selector(setPageIndicatorTintColor:), @selector(setCurrentPageIndicatorTintColor:)}) {
+        IMP const own = uikitsOwn(pages, sel);
+        putInPlace(pages, sel, imp_implementationWithBlock(^(UIPageControl* self, UIColor* now) {
+            ((void (*)(id, SEL, id))own)(self, sel, now);
+            if (apps(self)) Ios32SettleTheDots(self, true);
+        }));
+    }
+    SEL const coded = @selector(initWithCoder:), lay = @selector(layoutSubviews), send = @selector(sendAction:to:forEvent:);
+    IMP const codes = uikitsOwn(pages, coded), lays = uikitsOwn(pages, lay), sends = uikitsOwn(pages, send);
+    putInPlace(pages, coded, imp_implementationWithBlock(^id(id self, NSCoder* coder) {
+        UIPageControl* const made = ((id (*)(id, SEL, id))codes)(self, coded, coder);
+        if (made && apps(made)) Ios32SettleTheDots(made, false);
+        return made;
+    }));
+    putInPlace(pages, lay, imp_implementationWithBlock(^(UIPageControl* self) {
+        ((void (*)(id, SEL))lays)(self, lay);
+        Ios32LayTheDotsOut(self);
+    }));
+    // A page chosen by a touch, which UIKit sets by no call of the control's: before the app is told.
+    putInPlace(pages, send, imp_implementationWithBlock(^(UIPageControl* self, SEL action, id target, UIEvent* event) {
+        if (ios32DotsOf(self)) Ios32SettleTheDots(self, false);
+        ((void (*)(id, SEL, SEL, id, id))sends)(self, send, action, target, event);
+    }));
+}
+
 static void installTheErasButtons(void);
 static void installTheErasTextSizes(void);
 
@@ -1736,6 +1801,8 @@ static void installEraUIKitDefaults(void) {
         installTheKeyboardInAnyWindow();
         installTheSearchBarsDelegate();
         installTheSearchBarsParts();
+        for (Class bar : {[UINavigationBar class], [UIToolbar class], [UITabBar class]}) installTheBarsParts(bar);
+        installTheErasDots();
         installTheErasButtons();
         installTheErasTextSizes();
 
@@ -1778,17 +1845,17 @@ static void installEraUIKitDefaults(void) {
         if (wheels_framed && wheels_coded && wheels_laid) {
             putInPlace(wheels, by_frame, imp_implementationWithBlock(^id(id self, CGRect frame) {
                 id made = ((id (*)(id, SEL, CGRect))wheels_framed)(self, by_frame, frame);
-                groundTheEraPicker(made);
+                if (made && madeForTheGuest(made)) Ios32DressAPicker(made);
                 return made;
             }));
             putInPlace(wheels, by_coder, imp_implementationWithBlock(^id(id self, NSCoder* coder) {
                 id made = ((id (*)(id, SEL, NSCoder*))wheels_coded)(self, by_coder, coder);
-                groundTheEraPicker(made);
+                if (made && madeForTheGuest(made)) Ios32DressAPicker(made);
                 return made;
             }));
             putInPlace(wheels, lay, imp_implementationWithBlock(^(UIView* self) {
                 ((void (*)(id, SEL))wheels_laid)(self, lay);
-                layTheEraPickersGround(self);
+                if (Ios32IsDressed(self)) Ios32DressAPicker(self);
             }));
         }
 

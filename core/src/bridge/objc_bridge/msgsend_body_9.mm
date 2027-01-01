@@ -1261,11 +1261,12 @@
         if ((cs.more & CachedSel::kLateCase) &&
             strcmp(sel_name, "superview") == 0 && receiver) {
 #if TARGET_OS_IPHONE
-            // Not the views UIKit of today puts between; see Ios32ToldSuperview and
-            // Ios32HolderOfAPart.
+            // Not the views UIKit of today puts between; see Ios32ToldSuperview,
+            // Ios32HolderOfAPart and Ios32ControlOfAPart.
             if (embedded_ && cpu.r[0] && classDescendsFrom(receiverNativeClass(), [UIView class])) {
                 UIView* told = Ios32ToldSuperview((UIView*)receiver);
-                if (told || Ios32HolderOfAPart((UIView*)receiver, &told))
+                if (told || Ios32HolderOfAPart((UIView*)receiver, &told) ||
+                    (NSThread.isMainThread && (told = Ios32ControlOfAPart((UIView*)receiver))))
                     cpu.r[0] = told ? handleFor((void*)told) : 0;
             }
 #endif

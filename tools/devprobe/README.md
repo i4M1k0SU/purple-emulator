@@ -847,6 +847,17 @@ device says before a run; a case under fixed conditions reads none of it.
   goes that is put in by index, below or above the field, on top or at the back; and what
   becomes of the background hidden, made clear, taken out and put back (docs/uikit.md, "The
   parts of a search bar").
+- `cases/fw_control_parts.m` (device), `fw.parts.*`: the views UIKit's controls say they
+  have, two deep, whose subview each says it is, and where a view of the app's goes that is
+  put in by index or sent to the back (docs/uikit.md, "The parts of a control").
+- `cases/fw_bar_ground.m` (device), `fw.ground.*`: a view put into a navigation bar, a
+  toolbar and a tab bar at each place: where the bar says it is, whether it is seen between
+  the buttons, whether they are touched through it, and the same after the bar's next items.
+  `fw_bar_ground` has the navigation bars and `fw_bar_ground_low` the others, of 13 seconds
+  each.
+- `cases/fw_parts_changed.m` (device), `fw.changed.*`: what becomes of a page control's dots,
+  the segments of a segmented control, a picker's parts, a progress view's pictures and the
+  ground of a navigation controller's two bars as an app changes them.
 - `cases/fw_search_display.m` (device), `fw.search.*`: what a `UISearchDisplayController`
   does as a search begins, as something is typed and taken out again, as the Search key,
   Cancel and the dark page are pressed, and as an app begins and ends one itself; with

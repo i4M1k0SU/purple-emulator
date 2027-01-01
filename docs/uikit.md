@@ -664,8 +664,9 @@ controllers are not the guest's and are as UIKit makes them.
   (`tools/devprobe`, `fw.picker.*`: the same linked against 4.3 and 6.1, and
   clear against 7.0). Today's is always clear, and its black rows were lost
   on the dark panel of an action sheet. Such a picker of the guest's is given
-  a white layer below its wheels as it is made; the frame around it is not
-  drawn, since the wheels are today's.
+  a white view below its wheels as it is made, the first of the parts it is
+  told of ("The parts of a control"); the frame around it is not drawn, since
+  the wheels are today's.
 - **An old app's placeholder is a light grey.** For an app linked before iOS 7
   the device writes a text field's placeholder in white at 0.7, whatever the
   field lies on, and says so in `-attributedPlaceholder`; from 7.0 on it is
@@ -2203,8 +2204,8 @@ right colour on the device; UIKit took the 0 for the items as well here, and dre
 their buttons blank.
 
 Since iOS 26 a toolbar draws no background of any appearance: its items float over
-the page. Its colour or its picture is put on it as its `backgroundColor`
-(`standOnItsGround`), but not where the app had cleared the bar to stand two
+the page. Its colour or its picture is put on a view of this side's, the first of the
+parts it is told of (`standOnItsGround`; "The parts of a control"), but not where the app had cleared the bar to stand two
 buttons at the end of a navigation bar: with a `-drawRect:` that draws nothing, or a
 style of -1, which a toolbar answers as 7.
 
@@ -2966,6 +2967,62 @@ over the field. So (`search_bar_parts.mm`):
 What differs: the scope buttons are told without the view iOS 7 put round them; a part
 taken out still has its `window`; and before the bar's first layout the field and the Cancel
 button are told already. `check_a_search_bars_parts` runs the rules on Mac Catalyst.
+
+## The parts of a control
+
+The other controls were taken apart as the search bar was: a picture put into a navigation
+bar at index 0 or 1, for a ground of the app's own; the dots of a page control given its
+pictures; the lines across a picker looked for and hidden. An iPhone 5 with iOS 9 told an app
+(`fw_control_parts.m`, `fw_bar_ground.m` and `fw_parts_changed.m` in `tools/devprobe/cases`)
+that
+
+- a bar has a ground, an image view, and then its items: the title and the buttons, or a
+  button for each tab. What the app puts in is among them where it was put, and is drawn
+  there. The next items go over all but the ground, and over what the app had put higher;
+- a page control has a view for each page: before iOS 7 an image view of 6 points, 16 from
+  the next, whose picture stays the app's until its page comes or goes; since then a plain
+  view of 7 points;
+- a segmented control has a view for each segment, from the last to the first once it has
+  been laid out, each of which answers `-isSelected`;
+- a picker linked before iOS 7 has a ground, for each wheel its paper, its rows and its
+  shade, with a bar and a glass across them where it has a mark, and a frame over all; a
+  later one has a view with the wheels in it and two lines;
+- a progress view has two pictures, the whole way and as far as it has come.
+
+Today's UIKit has other views, most of them in views whose names begin with `_UI` or are
+Swift's, which are kept from an app. A toolbar and a page control said they had nothing in
+them, and raised at an app that asked for the first of their views. A navigation bar told of
+one, the view all its items are in: an app that hid it to be rid of the ground had no title and
+no buttons. A picture put in at index 1 lay over them. So (`control_parts.mm`):
+
+- `-subviews` of such a control, and `-superview` of what is in it, answer as the phone's did;
+- a bar's ground is a view of this side's, made as the bar is first asked and lying right
+  over what UIKit draws the bar on. Hidden, made clear or taken out by the app, it takes
+  UIKit's with it, by a mask: UIKit gives its own view its alpha again at the bar's next page;
+- where an app's view goes in a bar is remembered as how many of the items are under it, and
+  the bar is put in that order at each layout (`Ios32SettleABar`). The rules are on UIKit's
+  own methods and not on the app's sends, as apps exchanged `-insertSubview:atIndex:` and
+  `-sendSubviewToBack:` of a bar for their own;
+- a touch between the buttons, which today meets the view the items are in, is the app's
+  view's (`Ios32TouchedUnderTheItems`);
+- a page control of the app's has dots of this side's, and UIKit's are hidden;
+- a picker has a view for each of the parts it has lost. They are clear, but for the ground
+  and, since iOS 7, the two lines, in whose place today's has a grey field.
+
+A bar no app has asked, or put a view into, is as UIKit made it.
+
+One answer is not iOS 9's. An app linked before iOS 5 knew bars that drew their ground
+themselves, below every view in them, and put its picture at the very back. iOS 9 has that
+under the ground for such an app too, where nobody sees it; here it is seen.
+
+What differs besides: a view put between two items is told there and drawn under both, as
+UIKit's items are in one view; the ground is told as a plain image view and the items by
+today's names; the arrow of a bar's back button, the line over a toolbar and the space
+between a toolbar's buttons have no view, and a touch there is not the next button's; the
+tables of a picker are as large as today's; a segment is not coloured by its `tintColor`;
+a navigation controller's toolbar has a ground alone since iOS 26, where it is in no view
+and its items float over the page; and the parts of a slider, a switch, a text field and a
+table's cell are today's. `check_what_controls_are_made_of` runs the rules on Mac Catalyst.
 
 ## What a page says to its app
 

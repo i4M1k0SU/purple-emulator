@@ -5612,6 +5612,436 @@ def check_a_search_bars_parts() -> None:
           [True] * 5)
 
 
+_CONTROL_PARTS_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_what_controls_are_made_of: what an app is
+// told is in a control and where it may put a view, cut from the bridge, on this Mac's own UIKit.
+#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+#include <optional>
+static double g_sdk = 4.3;
+static double guestLinkedSdkTold() { return g_sdk; }
+//@@STANDIN@@
+namespace ios32 {
+//@@PRIVATE@@
+//@@PARTS@@
+static IMP uikitsOwn(Class c, SEL s) { return method_getImplementation(class_getInstanceMethod(c, s)); }
+static void putInPlace(Class c, SEL s, IMP now) {
+    Method m = class_getInstanceMethod(c, s);
+    if (!class_addMethod(c, s, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
+}
+static UIView *mine, *second, *own;
+static bool theGuestHolds(UIView* v) { return v == mine || v == second || v == own || [v isKindOfClass:Ios32BarGround.class]; }
+static bool ofTheClassOrTheGuests(id v, Class c) { return [v isKindOfClass:c]; }
+static bool madeForTheGuest(id) { return true; }
+//@@HOOKS@@
+static NSString* named(UIView* v) {
+    if (v == mine) return @"mine";
+    if (v == second) return @"second";
+    if (v == own && !v.accessibilityIdentifier) return @"own";
+    if ([v isKindOfClass:Ios32BarGround.class]) return @"ground";
+    if ([v isKindOfClass:UITableView.class]) return @"rows";
+    if (v.accessibilityIdentifier) return v.accessibilityIdentifier;
+    if ([v isKindOfClass:UIControl.class]) return @"button";
+    return [v isKindOfClass:UIImageView.class] ? @"picture" : @"view";
+}
+static const char* said(NSArray* parts) {
+    NSMutableArray* const all = [NSMutableArray array];
+    for (UIView* v in parts) [all addObject:named(v)];
+    return [all componentsJoinedByString:@", "].UTF8String;
+}
+static const char* told(UIView* control) { return said(Ios32PartsOfAControl(control)); }
+static const char* drawn(UIView* control) { return said(control.subviews); }
+// UIKit's own way in, for what stands for a view of UIKit's here.
+static void uikitPuts(UIView* in, UIView* view) {
+    SEL const add = @selector(addSubview:);
+    ((void (*)(id, SEL, id))class_getMethodImplementation(UIView.class, add))(in, add, view);
+}
+static UIView* called(const char* name, NSString* as, CGRect frame) {
+    Class c = objc_getClass(name);
+    if (!c) objc_registerClassPair(c = objc_allocateClassPair(UIView.class, name, 0));
+    UIView* const v = [[[c alloc] initWithFrame:frame] autorelease];
+    v.accessibilityIdentifier = as;
+    return v;
+}
+static UIView* page() { return [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)]; }
+static void button(UIView* in, NSString* as, CGFloat x) {
+    UIControl* const c = [[[UIControl alloc] initWithFrame:CGRectMake(x, 0, 50, 44)] autorelease];
+    c.accessibilityIdentifier = as;
+    [c addSubview:[UIButton buttonWithType:UIButtonTypeCustom]];
+    [in addSubview:c];
+}
+// The views of its next page, as UIKit has them: one with the items in it, in no order an app knew.
+static void items(UINavigationBar* bar, NSString* title, NSArray<NSString*>* buttons) {
+    UINavigationItem* const top = [[[UINavigationItem alloc] initWithTitle:title] autorelease];
+    if (own) top.rightBarButtonItem = [[[UIBarButtonItem alloc] initWithCustomView:own] autorelease];
+    [bar pushNavigationItem:top animated:NO];
+    for (UIView* v in bar.subviews)
+        if ([@"items" isEqual:v.accessibilityIdentifier]) [v removeFromSuperview];
+    UIView* const holds = called("_UITestItems", @"items", bar.bounds);
+    for (NSString* each in buttons) button(holds, each, [each isEqual:@"left"] ? 0 : 270);
+    if (own) {
+        UIView* const wraps = [[[UIControl alloc] initWithFrame:CGRectMake(200, 0, 60, 44)] autorelease];
+        [wraps addSubview:own];
+        [holds addSubview:wraps];
+    }
+    UIControl* const said = [[[UIControl alloc] initWithFrame:CGRectMake(130, 10, 60, 24)] autorelease];
+    said.accessibilityIdentifier = @"title";
+    [holds addSubview:said];
+    uikitPuts(bar, holds);
+    [bar setNeedsLayout];
+    [bar.superview layoutIfNeeded];
+}
+static UINavigationBar* made() {
+    UINavigationBar* const bar = [[[UINavigationBar alloc] initWithFrame:CGRectMake(0, 60, 320, 44)] autorelease];
+    for (UIView* v in bar.subviews) [v removeFromSuperview];
+    [page() addSubview:bar];
+    UIView* const under = called("_UITestGround", @"uikits", bar.bounds);
+    under.userInteractionEnabled = NO;
+    uikitPuts(bar, under);
+    items(bar, @"One", @[ @"right", @"left" ]);
+    mine = [[UIView alloc] initWithFrame:bar.bounds];
+    second = [[UIView alloc] initWithFrame:bar.bounds];
+    return bar;
+}
+static float seen(UIView* bar) {
+    for (UIView* v in bar.subviews)
+        if ([@"uikits" isEqual:v.accessibilityIdentifier]) return v.layer.mask ? v.layer.mask.opacity : 1;
+    return -1;
+}
+static const char* touched(UIView* bar, CGFloat x) { return named([bar hitTest:CGPointMake(x, 22) withEvent:nil]).UTF8String; }
+static const char* frames(UIView* control) {
+    NSMutableArray* const all = [NSMutableArray array];
+    for (UIView* v in Ios32PartsOfAControl(control) ?: ios32DotsOf((UIPageControl*)control))
+        [all addObject:[NSString stringWithFormat:@"%g,%g %gx%g", v.frame.origin.x, v.frame.origin.y, v.frame.size.width, v.frame.size.height]];
+    return [all componentsJoinedByString:@"; "].UTF8String;
+}
+static const char* colours(UIPageControl* control) {
+    NSMutableArray* const all = [NSMutableArray array];
+    for (UIView* v in ios32DotsOf(control)) {
+        CGFloat white = 0, alpha = 0;
+        [v.backgroundColor getWhite:&white alpha:&alpha];
+        [all addObject:[NSString stringWithFormat:@"%g", alpha]];
+    }
+    return [all componentsJoinedByString:@" "].UTF8String;
+}
+static void run() {
+    installTheBarsParts(UINavigationBar.class);
+    installTheBarsParts(UIToolbar.class);
+    installTheBarsParts(UITabBar.class);
+    installTheErasDots();
+    UINavigationBar* bar = made();
+    printf("a bar: %s | %s\n", told(bar), drawn(bar));
+    printf("its ground is an image view with nothing in it: %d\n",
+           [Ios32PartsOfAControl(bar)[0] isKindOfClass:UIImageView.class] && ![Ios32PartsOfAControl(bar)[0] image]);
+    printf("whose the title is: %d\n", Ios32ControlOfAPart(Ios32PartsOfAControl(bar)[1]) == bar);
+    for (NSNumber* sdk in @[ @4.3, @7.0 ]) {
+        g_sdk = sdk.doubleValue;
+        for (int i = 0; i < 6; ++i) {
+            bar = made();
+            [bar insertSubview:mine atIndex:i];
+            printf("put at %d, of %g: %s | %s\n", i, g_sdk, told(bar), drawn(bar));
+        }
+    }
+    g_sdk = 7;
+    bar = made();
+    [bar addSubview:mine];
+    printf("added: %s | %s\n", told(bar), drawn(bar));
+    printf("...touched on a button and beside it: %s, %s\n", touched(bar, 10), touched(bar, 80));
+    [bar sendSubviewToBack:mine];
+    printf("...sent to the back: %s\n", told(bar));
+    [bar bringSubviewToFront:mine];
+    printf("...brought to the front: %s\n", told(bar));
+    [bar bringSubviewToFront:Ios32PartsOfAControl(bar)[2]];
+    printf("...and a button over it: %s\n", told(bar));
+    bar = made();
+    [bar addSubview:mine];
+    [bar insertSubview:second atIndex:1];
+    items(bar, @"Two", @[ @"left" ]);
+    printf("the next page over both: %s | %s\n", told(bar), drawn(bar));
+    printf("...touched on its button and beside it: %s, %s\n", touched(bar, 10), touched(bar, 250));
+    [mine removeFromSuperview];
+    [second removeFromSuperview];
+    printf("...and both taken out: %s\n", told(bar));
+    bar = made();
+    [bar insertSubview:mine belowSubview:Ios32PartsOfAControl(bar)[0]];
+    printf("below the ground: %s | %s\n", told(bar), drawn(bar));
+    bar = made();
+    [bar insertSubview:mine aboveSubview:Ios32PartsOfAControl(bar)[0]];
+    [bar insertSubview:second aboveSubview:mine];
+    printf("above it, and one more: %s | %s\n", told(bar), drawn(bar));
+    bar = made();
+    [bar insertSubview:mine belowSubview:Ios32PartsOfAControl(bar)[2]];
+    printf("below the button: %s\n", told(bar));
+    [bar insertSubview:second belowSubview:mine];
+    printf("...and one below that: %s\n", told(bar));
+    bar = made();
+    [bar insertSubview:mine aboveSubview:Ios32PartsOfAControl(bar)[2]];
+    [bar insertSubview:second aboveSubview:Ios32PartsOfAControl(bar)[2]];
+    UIView* const third = [[UIView alloc] initWithFrame:bar.bounds];
+    third.accessibilityIdentifier = @"third";
+    own = third;
+    [bar insertSubview:third aboveSubview:second];
+    own = nil;
+    printf("two above the button, and one between: %s | %s\n", told(bar), drawn(bar));
+    own = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 30)];
+    bar = made();
+    printf("an app's own button: %s, whose %d\n", told(bar), Ios32ControlOfAPart(own) == bar);
+    own = nil;
+
+    bar = made();
+    UIView* const ground = Ios32PartsOfAControl(bar)[0];
+    printf("the ground: seen %g", seen(bar));
+    ground.alpha = 0.5;
+    printf(", less %g", seen(bar));
+    ground.alpha = 1;
+    printf(", again %g as made %d", seen(bar), ios32UIKitsGround(bar).layer.mask == nil);
+    ground.hidden = YES;
+    printf(", hidden %g", seen(bar));
+    items(bar, @"Two", @[]);
+    printf(", with the next page %g", seen(bar));
+    ground.hidden = NO;
+    printf(", shown %g", seen(bar));
+    [ground removeFromSuperview];
+    [bar.superview layoutIfNeeded];
+    printf(", taken out %g, which leaves %s", seen(bar), told(bar));
+    [bar insertSubview:ground atIndex:0];
+    [bar.superview layoutIfNeeded];
+    printf(", put back %g: %s", seen(bar), told(bar));
+    [bar bringSubviewToFront:ground];
+    [bar.superview layoutIfNeeded];
+    printf(", which stays under the items %d\n", bar.subviews[1] == ground);
+
+    UITabBar* const tab = [[UITabBar alloc] initWithFrame:CGRectMake(0, 200, 320, 49)];
+    tab.items = @[ [[UITabBarItem alloc] initWithTitle:@"One" image:nil tag:1], [[UITabBarItem alloc] initWithTitle:@"Two" image:nil tag:2] ];
+    [page() addSubview:tab];
+    [tab.superview layoutIfNeeded];
+    printf("a tab bar: %s\n", told(tab));
+    mine = [[UIView alloc] initWithFrame:tab.bounds];
+    [tab insertSubview:mine atIndex:1];
+    NSArray* const order = tab.subviews;
+    printf("...put at 1: %s, over the ground alone %d\n", told(tab), [order indexOfObject:mine] == [order indexOfObject:Ios32PartsOfAControl(tab)[0]] + 1 && mine != order.lastObject);
+    // One with its buttons right in it, as iOS 16 has.
+    UIToolbar* const tool = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 200, 320, 44)];
+    for (UIView* v in tool.subviews) [v removeFromSuperview];
+    [page() addSubview:tool];
+    button(tool, @"left", 0);
+    button(tool, @"right", 270);
+    mine = [[UIView alloc] initWithFrame:tool.bounds];
+    [tool addSubview:mine];
+    [tool bringSubviewToFront:Ios32PartsOfAControl(tool)[1]];
+    printf("a toolbar whose button UIKit brings to the front: %s | %s\n", told(tool), drawn(tool));
+    UITabBar* const untouched = [[UITabBar alloc] initWithFrame:CGRectMake(0, 200, 320, 49)];
+    untouched.items = @[ [[UITabBarItem alloc] initWithTitle:@"One" image:nil tag:1] ];
+    [page() addSubview:untouched];
+    [untouched.superview layoutIfNeeded];
+    printf("one nobody asked: %d\n", objc_getAssociatedObject(untouched, &kIos32GroundOfABar) == nil);
+
+    UISegmentedControl* const segments = [[UISegmentedControl alloc] initWithItems:@[ @"A", @"B", @"C" ]];
+    segments.frame = CGRectMake(0, 0, 300, 30);
+    [page() addSubview:segments];
+    [segments.superview layoutIfNeeded];
+    segments.selectedSegmentIndex = 0;
+    NSArray* const each = Ios32PartsOfAControl(segments);
+    printf("segments: %d of them, from the last %d, the chosen one last %d, whose %d\n", (int)each.count,
+           [each[0] frame].origin.x > [each[2] frame].origin.x, (int)((BOOL (*)(id, SEL))objc_msgSend)(each[2], @selector(isSelected)),
+           Ios32ControlOfAPart(each[1]) == segments);
+    mine = [[UIView alloc] initWithFrame:segments.bounds];
+    Ios32PutsIntoAControl(segments, mine);
+    [segments addSubview:mine];
+    printf("...with an app's view: %s\n", told(segments));
+    UIProgressView* const far = [[UIProgressView alloc] initWithFrame:CGRectMake(0, 0, 200, 9)];
+    [page() addSubview:far];
+    [far.superview layoutIfNeeded];
+    printf("a progress view: %s\n", told(far));
+
+    for (NSNumber* sdk in @[ @4.3, @7.0 ]) {
+        g_sdk = sdk.doubleValue;
+        static id const source = [[NSClassFromString(@"Wheels") alloc] init];
+        for (int marked = 0; marked < 2; ++marked) {
+            UIPickerView* const wheels = [[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
+            wheels.dataSource = source;
+            wheels.delegate = source;
+            wheels.showsSelectionIndicator = marked != 0;
+            [page() addSubview:wheels];
+            [wheels.superview layoutIfNeeded];
+            printf("wheels of %g%s: %s\n", g_sdk, marked ? ", marked" : "", told(wheels));
+            NSArray* const parts = Ios32PartsOfAControl(wheels);
+            const NSUInteger count = wheels.subviews.count;
+            printf("...of %g%s, told twice: the same %d, no view more %d\n", g_sdk, marked ? ", marked" : "", [parts isEqual:Ios32PartsOfAControl(wheels)], count == wheels.subviews.count);
+            if (g_sdk < 7) {
+                printf("...on a white ground: the lowest %d", parts[0] == wheels.subviews[0] && [[parts[0] backgroundColor] isEqual:UIColor.whiteColor]);
+                [parts[0] removeFromSuperview];
+                [wheels setNeedsLayout];
+                [wheels.superview layoutIfNeeded];
+                printf(", gone as it is taken out %d", [wheels.subviews indexOfObject:parts[0]] == NSNotFound);
+                [parts.lastObject removeFromSuperview];
+                printf(", and the frame %d\n", Ios32PartsOfAControl(wheels).count + 2 == parts.count);
+            } else {
+                printf("...its lines: at %g and %g, UIKit's mark hidden %d\n", [parts[1] frame].origin.y, [parts[2] frame].origin.y, [wheels.subviews[1] isHidden]);
+            }
+        }
+        UIPageControl* const dots = [[UIPageControl alloc] initWithFrame:CGRectMake(0, 60, 320, 36)];
+        dots.numberOfPages = 3;
+        [page() addSubview:dots];
+        [dots.superview layoutIfNeeded];
+        printf("dots of %g: %s, of UIKit's hidden %d\n", g_sdk, frames(dots), [dots.subviews[0] isHidden]);
+        UIView* const first = ios32DotsOf(dots)[0];
+        if (g_sdk < 7) {
+            UIImage* const given = [[[UIImage alloc] init] autorelease];
+            ((UIImageView*)first).image = given;
+            first.frame = CGRectMake(first.frame.origin.x, first.frame.origin.y, 12, 12);
+            [dots setNeedsLayout];
+            [dots.superview layoutIfNeeded];
+            printf("...one sized: %s\n", frames(dots));
+            dots.currentPage = 1;
+            printf("...its picture gone with the page: %d", ((UIImageView*)first).image != given);
+            ((UIImageView*)first).image = given;
+            dots.currentPage = 2;
+            printf(", kept while others change %d\n", ((UIImageView*)first).image == given);
+        } else {
+            printf("...how strong: %s", colours(dots));
+            dots.currentPage = 1;
+            printf(", then %s\n", colours(dots));
+            [dots.superview layoutIfNeeded];
+            first.frame = CGRectMake(first.frame.origin.x, first.frame.origin.y, 12, 12);
+            [dots setNeedsLayout];
+            [dots.superview layoutIfNeeded];
+            printf("...one sized, of 7: %s\n", frames(dots));
+            dots.currentPage = 0;
+            printf("...and its page back: %s\n", frames(dots));
+        }
+        dots.numberOfPages = 1;
+        dots.hidesForSinglePage = YES;
+        [dots setNeedsLayout];
+        [dots.superview layoutIfNeeded];
+        printf("...one page of %g: %d, hidden %d\n", g_sdk, (int)ios32DotsOf(dots).count, [ios32DotsOf(dots)[0] isHidden]);
+    }
+}
+}  // namespace ios32
+@interface Wheels : NSObject <UIPickerViewDataSource, UIPickerViewDelegate>
+@end
+@implementation Wheels
+- (NSInteger)numberOfComponentsInPickerView:(UIPickerView*)p { return 2; }
+- (NSInteger)pickerView:(UIPickerView*)p numberOfRowsInComponent:(NSInteger)c { return 4; }
+- (NSString*)pickerView:(UIPickerView*)p titleForRow:(NSInteger)row forComponent:(NSInteger)c { return @"One"; }
+@end
+int main() {
+    @autoreleasepool {
+        ios32::run();
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_what_controls_are_made_of() -> None:
+    """A bar, a page control, a picker and their like, taken apart by an app of the era as an iPhone of iOS 9 let it.
+
+    Read off the phone by tools/devprobe's fw_control_parts.m, fw_bar_ground.m and fw_parts_changed.m. UIKit of today
+    keeps the parts in views of its own, which an app is not told of: a bar had nothing in it, a picture put into one at
+    a place in its list lay over the title and the buttons, and the dots of a page control took no picture.
+
+    A navigation bar has nothing in it on Mac Catalyst without a window, so what UIKit has in one is made here: a view
+    that takes no touch, and one with the items in it.
+    """
+    print("\nwhat controls are made of")
+    calls = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    hooks = "".join(calls[at:calls.index("\n}\n", at) + 3] for at in (
+        calls.index("static void installTheBarsParts(Class bar) {"), calls.index("static void installTheErasDots(void) {")))
+    handles = read_source("core/src/bridge/objc_bridge/handles.mm")
+    private = handles[handles.index("static bool uikitPrivateView("):handles.index("static const char* nativeClassName(")]
+    small = read_source("core/src/bridge/objc_bridge/standins_small_views.mm")
+    at = small.index("namespace ios32 {\nstatic void Ios32ShowTheGround(UIView* bar);")
+    standin = small[at:small.index("\n@end\n", small.index("@implementation Ios32BarGround")) + 6]
+    program = (_CONTROL_PARTS_DRIVER.replace("//@@PRIVATE@@", private).replace("//@@HOOKS@@", hooks).replace("//@@STANDIN@@", standin)
+               .replace("//@@PARTS@@", read_source("core/src/bridge/objc_bridge/control_parts.mm")))
+    error, answers = _catalyst_run(program, "control_parts")
+    said = dict(answers)
+    check("the controls run", error, "")
+    check("a navigation bar is a ground, a title and buttons, and each is in the bar itself",
+          (said.get("a bar"), said.get("its ground is an image view with nothing in it"), said.get("whose the title is"),
+           said.get("an app's own button")),
+          ("ground, title, left, right | ground, uikits, items", "1", "1", "ground, title, left, own, right, whose 1"))
+    puts = ("mine, ground, title, left, right", "ground, mine, title, left, right", "ground, title, mine, left, right",
+            "ground, title, left, mine, right", "ground, title, left, right, mine", "ground, title, left, right, mine")
+    check("a view is where the app put it, past the end as at the end",
+          [[said.get(f"put at {i}, of {sdk}", "").split(" | ")[0] for i in range(6)] for sdk in ("4.3", "7")], [list(puts)] * 2)
+    check("...drawn under the items and over the ground, or over all of them",
+          [[said.get(f"put at {i}, of {sdk}", "").split(" | ")[-1] for i in range(1, 6)] for sdk in ("4.3", "7")],
+          [["uikits, ground, mine, items"] * 3 + ["uikits, ground, items, mine"] * 2] * 2)
+    check("...and one at the back is under the ground, but not for an app of before iOS 5, whose bar drew it in itself",
+          [said.get(f"put at 0, of {sdk}", "").split(" | ")[-1] for sdk in ("7", "4.3")],
+          ["mine, uikits, ground, items", "uikits, ground, mine, items"])
+    check("it is moved as in any view",
+          [said.get(k) for k in ("added", "...sent to the back", "...brought to the front", "...and a button over it")],
+          ["ground, title, left, right, mine | uikits, ground, items, mine", "mine, ground, title, left, right",
+           "ground, title, left, right, mine", "ground, title, left, mine, right"])
+    check("...beside another as well",
+          [said.get(k) for k in ("below the ground", "above it, and one more", "below the button", "...and one below that",
+                                 "two above the button, and one between")],
+          ["mine, ground, title, left, right | mine, uikits, ground, items",
+           "ground, mine, second, title, left, right | uikits, ground, mine, second, items",
+           "ground, title, mine, left, right", "ground, title, second, mine, left, right",
+           "ground, title, left, second, third, mine, right | uikits, ground, second, third, mine, items"])
+    check("the bar's next items go over it, and what was put in stays in",
+          (said.get("the next page over both"), said.get("...and both taken out")),
+          ("ground, second, mine, title, left | uikits, ground, second, mine, items", "ground, title, left"))
+    check("...where the app's is touched beside a button and not on one",
+          (said.get("...touched on a button and beside it"), said.get("...touched on its button and beside it")),
+          ("mine, mine", "left, mine"))
+    check("the ground hidden, cleared or taken out is gone, and stays gone with the next page", said.get("the ground"),
+          "seen 1, less 0.5, again 1 as made 1, hidden 0, with the next page 0, shown 1, taken out 0, which leaves title, "
+          "put back 1: ground, title, which stays under the items 1")
+    check("a tab bar is a ground and a button for each tab, and a bar nobody asked is left alone",
+          [said.get(k) for k in ("a tab bar", "...put at 1", "one nobody asked")],
+          ["ground, button, button", "ground, mine, button, button, over the ground alone 1", "1"])
+    check("...where UIKit may move what is its own", said.get("a toolbar whose button UIKit brings to the front", "").split(" | ")[0],
+          "ground, right, left, mine")
+    check("a segmented control is its segments, from the last to the first, and what an app added",
+          (said.get("segments"), said.get("...with an app's view", "").split(", ")[-1]),
+          ("3 of them, from the last 1, the chosen one last 1, whose 1", "mine"))
+    check("a progress view is two pictures", said.get("a progress view"), "picture, picture")
+    check("a picker of before iOS 7 is a ground, three views a wheel and a frame, and more with a mark",
+          [said.get(f"wheels of 4.3{marked}") for marked in ("", ", marked")],
+          ["view, view, rows, view, view, rows, view, view",
+           "view, view, view, view, rows, view, view, view, view, view, rows, view, view, view, view"])
+    check("...and one of iOS 7 its wheels and two lines, where the lines were",
+          (said.get("wheels of 7"), said.get("...its lines")), ("view, view, view", "at 90.5 and 125, UIKit's mark hidden 1"))
+    check("...told the same again, of the same views",
+          [said.get(f"...of {sdk}{marked}, told twice") for sdk in ("4.3", "7") for marked in ("", ", marked")],
+          ["the same 1, no view more 1"] * 4)
+    check("...the ground white, and gone as an app takes it out", said.get("...on a white ground"),
+          "the lowest 1, gone as it is taken out 1, and the frame 1")
+    check("the dots of a page control are where the phone's were",
+          [said.get(f"dots of {sdk}") for sdk in ("4.3", "7")],
+          ["141,15 6x6; 157,15 6x6; 173,15 6x6, of UIKit's hidden 1",
+           "140.5,14.5 7x7; 156.5,14.5 7x7; 172.5,14.5 7x7, of UIKit's hidden 1"])
+    check("...one an app sizes moves the others before iOS 7, and is itself again as its page comes since",
+          [said.get(k) for k in ("...one sized", "...one sized, of 7", "...and its page back")],
+          ["138,12 12x12; 160,15 6x6; 176,15 6x6", "140.5,14.5 12x12; 156.5,14.5 7x7; 172.5,14.5 7x7",
+           "143,17 7x7; 156.5,14.5 7x7; 172.5,14.5 7x7"])
+    check("...a picture of the app's is there until its page comes or goes, and the page's dot is the strong one",
+          [said.get(k) for k in ("...its picture gone with the page", "...how strong")],
+          ["1, kept while others change 1", "1 0.2 0.2, then 0.2 1 0.2"])
+    check("...and the one dot of a single page is hidden, where the app asked",
+          [said.get(f"...one page of {sdk}") for sdk in ("4.3", "7")], ["1, hidden 1"] * 2)
+    body = "".join(read_source(f"core/src/bridge/objc_bridge/{part}.mm") for part in (
+        "msgsend_body_3", "msgsend_body_9", "trampoline_helpers", "run_loop_chrome"))
+    check("...at each send of the app's that asks or puts one in",
+          [w in body for w in ("Ios32PartsOfAControl((UIView*)receiver)", "Ios32ControlOfAPart((UIView*)receiver)",
+                               "Ios32PutsIntoAControl((UIView*)receiver, (UIView*)view)", "Ios32GroundOfABar((UIView*)bar)")],
+          [True] * 4)
+    check("...and the hooks are put into the three bars and the page control as the era's others are",
+          ("for (Class bar : {[UINavigationBar class], [UIToolbar class], [UITabBar class]}) installTheBarsParts(bar);" in calls,
+           "        installTheErasDots();\n" in calls), (True, True))
+
+
 # A class of the system's, the framework it is in, and the class of ours a guest has for it.
 _STOOD_IN = (
     ("EAGLContext", "OpenGLES", "Ios32MetalContext"), ("GLKBaseEffect", "GLKit", "Ios32GLKBaseEffect"),
@@ -8758,7 +9188,6 @@ static UIView* wheelsIn(UIView* v) {
         if (UIView* found = wheelsIn(each)) return found;
     return nil;
 }
-// The opaque white layer below everything a picker draws, if it has one.
 // The page a tab bar controller calls chosen, and those whose views are loaded.
 static std::string chosen(UITabBarController* tabs) {
     std::string s = tabs.selectedIndex == NSNotFound ? "none" : std::to_string(tabs.selectedIndex);
@@ -8773,11 +9202,11 @@ static std::string behind(UIView* v) {
     if (a == 0) return "clear";
     return r == 1 && g == 0 ? "red" : "its own";
 }
+// The opaque white view below everything a picker draws, if it has one.
 static std::string ground(UIView* p) {
-    CALayer* first = p.layer.sublayers.firstObject;
+    UIView* first = p.subviews.firstObject;
     CGFloat w = 0, a = 0;
-    if (!first || first.delegate || !first.backgroundColor ||
-        ![[UIColor colorWithCGColor:first.backgroundColor] getWhite:&w alpha:&a] || w != 1 || a != 1)
+    if (!first.backgroundColor || ![first.backgroundColor getWhite:&w alpha:&a] || w != 1 || a != 1)
         return p ? "none" : "no wheels";
     return CGRectEqualToRect(first.frame, p.bounds) ? "white, all of it" : "white, " + rc(first.frame);
 }
@@ -8989,16 +9418,11 @@ int main() {
             Asking a;
             UIPickerView* p = [[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
             p.backgroundColor = UIColor.clearColor;
-            const NSUInteger views = p.subviews.count;
             p.frame = CGRectMake(0, 0, 300, 180);
             [p setNeedsLayout];
             [p layoutIfNeeded];
             printf("a guest's picker, linked against %.1f: %s\n", sdk, ground(p).c_str());
             if (sdk == 4.3) {
-                g_sdk = 0;
-                UIPickerView* plain = [[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
-                printf("...its subviews are UIKit's: %d\n", (int)(views == plain.subviews.count));
-                g_sdk = sdk;
                 UIDatePicker* d = [UIDatePicker new];
                 [d layoutIfNeeded];
                 printf("...a date picker's wheels: %s\n", ground(wheelsIn(d)).c_str());
@@ -9476,10 +9900,14 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
         section = cut("// What UIKit of the guest's day made of a few of its objects",
                       until="// What -[UITableViewController loadView] does with the table its nib gave it:")
         # What these ask is on the bridge's other side; they are run by themselves (_BARS_PAGE_DRIVER,
-        # _SEARCH_SCREEN_DRIVER, _SEARCH_BAR_PARTS_DRIVER).
-        for alone in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea", "installTheSearchBarsDelegate",
-                      "installTheSearchBarsParts"):
-            section = section.replace(cut(f"static void {alone}(void) {{"), f"static void {alone}(void) {{}}\n")
+        # _SEARCH_SCREEN_DRIVER, _SEARCH_BAR_PARTS_DRIVER, _CONTROL_PARTS_DRIVER).
+        for alone in ("installThePlaceOfABarsPage(void)", "installTheWatchOnTheSafeArea(void)", "installTheSearchBarsDelegate(void)",
+                      "installTheSearchBarsParts(void)", "installTheBarsParts(Class bar)", "installTheErasDots(void)"):
+            section = section.replace(cut(f"static void {alone} {{"), f"static void {alone.replace(' bar)', ')')} {{}}\n")
+        parts = read_source("core/src/bridge/objc_bridge/control_parts.mm")
+        section = (cut("static char kIos32SlotInABar,", "\n") + cut("static NSNumber* ios32SlotOf(UIView* v) {", "}\n") +
+                   cut("static void ios32PutAt(UIView* v,") +
+                   parts[parts.index("// On a picker: the views made for"):parts.index("static NSArray* ios32PartsOfAPicker(")] + section)
         section += cut("// UIButtonTypeRoundedRect was a white button with a grey edge", until="}  // namespace\n")
         section += cut("// Before iOS 7 a text was as many lines as it took", until="}  // namespace\n")
         header = read_source("core/include/ios32/objc_bridge.h")
@@ -12965,8 +13393,9 @@ def check_the_eras_wheels_have_a_ground() -> None:
     clear backgroundColor as well, and clear for one linked against 7.0
     (tools/devprobe, fw.picker.*). Today's is always clear, and its black rows
     were lost on an action sheet's dark panel. The guest's is given a white
-    layer below its wheels, as large as the picker is laid out. Run on Mac
-    Catalyst: see _era_uikit_answers.
+    view below its wheels, as large as the picker is laid out, the first of the
+    parts it is told of (check_what_controls_are_made_of). Run on Mac Catalyst:
+    see _era_uikit_answers.
     """
     print("\nan old app's picker has a ground of its own")
     error, answers = _era_uikit_answers()
@@ -12975,7 +13404,6 @@ def check_the_eras_wheels_have_a_ground() -> None:
     check("a picker of an app linked before iOS 7 is on white, its background clear or not",
           [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("0.0", "4.3", "6.1")],
           ["white, all of it"] * 3)
-    check("...a layer, so its subviews are UIKit's", said.get("...its subviews are UIKit's"), "1")
     check("...and so are a date picker's wheels", said.get("...a date picker's wheels"), "white, all of it")
     check("one linked against iOS 7 is today's", said.get("a guest's picker, linked against 7.0"), "none")
     check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
