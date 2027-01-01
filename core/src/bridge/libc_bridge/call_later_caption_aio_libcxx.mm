@@ -1305,19 +1305,15 @@
     // What std::thread's inlined constructor reaches out for: a
     // __thread_struct, which is one pointer to a record of its own, and the
     // thread-local slot the new thread files it under -- a static
-    // __thread_specific_ptr, whose one member is a pthread key.
+    // __thread_specific_ptr, whose one member is a pthread key, and whose
+    // destructor does what was put off to the thread's end (see ObjCBridge's
+    // cxx_threads.mm).
     if (sym == "__ZNSt3__115__thread_structC1Ev" || sym == "__ZNSt3__115__thread_structC2Ev") {
         const uint32_t self = a.next();
         if (!range(self, 4)) return bail(sym.c_str());
         const uint32_t imp = heap_.alloc(16);
         if (imp) memset(memory.host(imp), 0, 16);
         memory.write<uint32_t>(self, imp);
-        ret32(cpu, self);
-        return true;
-    }
-    if (sym == "__ZNSt3__115__thread_structD1Ev" || sym == "__ZNSt3__115__thread_structD2Ev") {
-        const uint32_t self = a.next();
-        if (range(self, 4) && memory.read<uint32_t>(self)) heap_.free(memory.read<uint32_t>(self));
         ret32(cpu, self);
         return true;
     }
@@ -1329,6 +1325,8 @@
                 return false;
             }
             memory.write<uint32_t>(thread_local_data_, ++pthread_keys_);
+            pthread_destructors_[pthread_keys_] = interpreter.loaderRef().trapForSymbol(
+                "__ZNSt3__121__thread_specific_ptrINS_15__thread_structEE16__at_thread_exitEPv");
             memory.write<uint32_t>(thread_local_data_ + 4, 0);
         }
         ret32(cpu, thread_local_data_);

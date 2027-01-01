@@ -258,6 +258,7 @@ void ObjCBridge::endGuestThreadHere(uint32_t value) {
 
 BridgeResult ObjCBridge::exitGuestThread(Interpreter& interpreter, uint32_t value) {
     endGuestThreadHere(value);
+    forgetCxxSteps(&interpreter);
     // A callback that ends this way still has to answer its native caller,
     // and the exit value is not an answer to what it was asked -- a
     // selector returning an object would be handing UIKit that pointer.

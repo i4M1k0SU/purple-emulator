@@ -1159,39 +1159,15 @@
         return true;
     }
 
-    // ---- <future>'s half that does not wait
+    // ---- <future>, but for what synchronises
     //
-    // The waiting half -- __sub_wait, wait, future<void>::get, set_value and
-    // set_exception, and a promise's destructor, which may have to wake a
-    // waiter -- is ObjCBridge's, beside the other libc++ synchronisation,
-    // because a wait has to park the way a pthread wait parks. What is here
-    // makes and unmakes the shared state.
-    constexpr uint32_t kStExc = 8, kStMutex = 12, kStCv = 56, kStBits = 84, kStSize = 88;
-    constexpr uint32_t kStFutureAttached = 2;
-    auto releaseState = [&](uint32_t st) -> bool {
-        if (!fits(st, kStSize)) return true;
-        const int32_t left = static_cast<int32_t>(memory.read<uint32_t>(st + 4)) - 1;
-        memory.write<uint32_t>(st + 4, static_cast<uint32_t>(left));
-        if (left != -1) return true;
-        // __on_zero_shared, which a guest's derived state may override and
-        // whose base is `delete this`.
-        const uint32_t vptr = word(st, 0);
-        const uint32_t fn = fits(vptr, 12) ? memory.read<uint32_t>(vptr + 8) : 0;
-        if (fn && !Loader::isTrap(fn)) {
-            uint32_t r = 0;
-            return callSlot(fn, {st}, &r);
-        }
-        const uint32_t d0 = fits(vptr, 8) ? memory.read<uint32_t>(vptr + 4) : 0;
-        if (d0 && !Loader::isTrap(d0)) {
-            uint32_t r = 0;
-            return callSlot(d0, {st}, &r);
-        }
-        heap_.free(st);
-        return true;
-    };
+    // Which is ObjCBridge's, beside the other libc++ synchronisation (see
+    // cxx_threads.mm), because a wait has to park the way a pthread wait
+    // parks. What is here makes a shared state, and runs the base's.
     if (sym == "__ZNSt3__17promiseIvEC1Ev" || sym == "__ZNSt3__17promiseIvEC2Ev") {
         // A new __assoc_sub_state, its mutex and condition variable set to the
         // two static initialisers, one owner.
+        constexpr uint32_t kStMutex = 12, kStCv = 56, kStSize = 88;
         const uint32_t self = a.next();
         const uint32_t st = heap_.alloc(kStSize);
         const uint32_t vt = table("__ZTVNSt3__117__assoc_sub_stateE");
@@ -1205,38 +1181,6 @@
         memory.write<uint32_t>(st + kStMutex, 0x32AAABA7u);  // _PTHREAD_MUTEX_SIG_init
         memory.write<uint32_t>(st + kStCv, 0x3CB0B1BBu);     // _PTHREAD_COND_SIG_init
         put(self, 0, st);
-        return true;
-    }
-    if (sym == "__ZNSt3__17promiseIvE10get_futureEv") {
-        // A future over the same state, which takes an owner and marks the
-        // state as having one.
-        const uint32_t out = a.next(), self = a.next();
-        const uint32_t st = word(self, 0);
-        if (fits(st, kStSize)) {
-            memory.write<uint32_t>(st + 4, memory.read<uint32_t>(st + 4) + 1);
-            memory.write<uint32_t>(st + kStBits, memory.read<uint32_t>(st + kStBits) | kStFutureAttached);
-        }
-        put(out, 0, st);
-        ret32(cpu, out);
-        return true;
-    }
-    if (sym == "__ZNSt3__16futureIvED1Ev" || sym == "__ZNSt3__16futureIvED2Ev" ||
-        sym == "__ZNSt3__113shared_futureIvED1Ev" || sym == "__ZNSt3__113shared_futureIvED2Ev") {
-        const uint32_t self = a.next();
-        const uint32_t st = word(self, 0);
-        put(self, 0, 0);
-        if (st && !releaseState(st)) *ok = false;
-        return true;
-    }
-    if (sym == "__ZNSt3__117__assoc_sub_state16__on_zero_sharedEv" ||
-        sym == "__ZNSt3__117__assoc_sub_stateD1Ev" || sym == "__ZNSt3__117__assoc_sub_stateD0Ev" ||
-        sym == "__ZNSt3__117__assoc_sub_stateD2Ev") {
-        // The state's own end: the exception it holds is let go of, and the
-        // two that delete free the block.
-        const uint32_t self = a.next();
-        put(self, kStExc, 0);
-        if (sym.find("on_zero_shared") != std::string::npos || sym[sym.size() - 3] == '0')
-            heap_.free(self);
         return true;
     }
     if (sym == "__ZNSt3__117__assoc_sub_state9__executeEv") {
