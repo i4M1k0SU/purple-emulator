@@ -577,12 +577,17 @@
         }
         Class recv_cls = object_isClass(receiver) ? (Class)receiver
                                                   : object_getClass(receiver);
+        const bool init = strncmp(sel_name, "init", 4) == 0;
         auto mutable_kind = [&](const char* name) {
-            return strncmp(sel_name, "init", 4) == 0 ||
-                   [recv_cls isSubclassOfClass:objc_getClass(name)];
+            return init || [recv_cls isSubclassOfClass:objc_getClass(name)];
         };
-        id built = nil;
-        if (keyed) {
+        id built = init ? listMadeByItsAllocation(receiver, belongsToTheGuest(receiver), objects,
+                                                  keyed ? &keys : nullptr)
+                        : nil;
+        const bool made = built != nil;
+        if (made) {
+            // By what +alloc answered, which has become it.
+        } else if (keyed) {
             NSDictionary* d = [NSDictionary dictionaryWithObjects:objects.data()
                                                           forKeys:keys.data()
                                                             count:objects.size()];
@@ -599,7 +604,7 @@
         }
         // An initialiser's answer is its caller's own; see msgSend, which
         // writes that down.
-        if (strncmp(sel_name, "init", 4) == 0) [built retain];
+        if (init && !made) [built retain];
         ++messages_;
         returnToGuest(interpreter, handleFor((void*)built));
         result.handled = true;

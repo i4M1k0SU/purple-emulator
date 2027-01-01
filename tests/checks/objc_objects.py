@@ -634,7 +634,7 @@ def check_the_guest_ledger_hears_of_every_reference() -> None:
     check("the special cases answer with what the real method would: an "
           "initialiser's own, a convenience constructor's not",
           ("if (!fmt_init) [answer autorelease];" in objc,
-           objc.count('if (strncmp(sel_name, "init", 4) == 0) [built retain];'),
+           objc.count("if (init && !made) [built retain];"),
            "handleFor((void*)[[mine copy] autorelease])" in objc,
            "if (a_class) [made autorelease];" in objc),
           (True, 2, True, True))

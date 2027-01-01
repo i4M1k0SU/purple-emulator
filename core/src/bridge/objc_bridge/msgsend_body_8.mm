@@ -29,17 +29,16 @@
             items.push_back(obj);
         }
         // Whether the guest asked for the mutable kind. A class method says so
-        // in its receiver; an init cannot, because alloc on either class hands
-        // back the same placeholder. Defaulting those to mutable is the safe
-        // direction: a guest that wanted the immutable kind is given something
-        // that answers everything it asks, while the reverse raises the moment
-        // it writes -- which is how this surfaced, as setValue:forKey: sent to
-        // the empty immutable singleton.
+        // in its receiver, and an init's receiver makes what it was allocated
+        // for (listMadeByItsAllocation). For an instance of a class of the
+        // guest's own it is the mutable kind, the safe direction: that answers
+        // everything asked of the other, while the reverse raises the moment
+        // it is written to.
         Class recv_cls = object_isClass(receiver) ? (Class)receiver
                                                   : object_getClass(receiver);
+        const bool init = strncmp(sel_name, "init", 4) == 0;
         auto mutable_kind = [&](const char* name) {
-            return strncmp(sel_name, "init", 4) == 0 ||
-                   [recv_cls isSubclassOfClass:objc_getClass(name)];
+            return init || [recv_cls isSubclassOfClass:objc_getClass(name)];
         };
         // And which collection. -initWithObjects: is NSSet's and
         // NSOrderedSet's as well as NSArray's, and only the placeholder alloc
@@ -52,15 +51,23 @@
         const bool set_kind = !ordered_kind &&
             ([recv_cls isSubclassOfClass:[NSSet class]] ||
              !strcmp(sel_name, "setWithObjects:"));
-        id built = nil;
-        if (!strcmp(sel_name, "dictionaryWithObjectsAndKeys:") ||
-            !strcmp(sel_name, "initWithObjectsAndKeys:")) {
+        const bool keyed = !strcmp(sel_name, "dictionaryWithObjectsAndKeys:") ||
+                           !strcmp(sel_name, "initWithObjectsAndKeys:");
+        std::vector<id> objects, keys;
+        if (keyed) {
             // The list alternates value, key, value, key ...
-            std::vector<id> objects, keys;
             for (size_t i = 0; i + 1 < items.size(); i += 2) {
                 objects.push_back(items[i]);
                 keys.push_back(items[i + 1]);
             }
+        }
+        id built = init ? listMadeByItsAllocation(receiver, belongsToTheGuest(receiver),
+                                                  keyed ? objects : items, keyed ? &keys : nullptr)
+                        : nil;
+        const bool made = built != nil;
+        if (made) {
+            // By what +alloc answered, which has become it.
+        } else if (keyed) {
             NSDictionary* d = [NSDictionary dictionaryWithObjects:objects.data()
                                                          forKeys:keys.data()
                                                            count:objects.size()];
@@ -78,7 +85,7 @@
         }
         // An initialiser's answer is its caller's own; see msgSend, which
         // writes that down.
-        if (strncmp(sel_name, "init", 4) == 0) [built retain];
+        if (init && !made) [built retain];
         ++messages_;
         returnToGuest(interpreter, handleFor((void*)built));
         result.handled = true;
@@ -135,19 +142,17 @@
         }
         ++messages_;
         // Which kind the guest asked for. A class method says so in its
-        // receiver; an init is answered mutable outright, the same default
-        // the variadic collections settled on -- alloc's placeholder answers
-        // for both classes, a guest that wanted the immutable kind gets one
-        // that answers everything it asks, and the reverse raises the moment
-        // it writes. VMob built its session id with -initWithFormat: and
-        // appended to it two sends later, and the immutable answer raised
-        // there.
-        Class fmt_cls = object_isClass(receiver) ? (Class)receiver
-                                                 : object_getClass(receiver);
+        // receiver, and an init's receiver makes what it was allocated for
+        // (textMadeByItsAllocation). -stringByAppendingFormat: is a string's
+        // own, mutable or not, and answers one that is not -- and every string
+        // of CoreFoundation's is of a class below NSMutableString, so its class
+        // says nothing.
         const bool fmt_init = strncmp(sel_name, "init", 4) == 0;
-        const bool fmt_mutable =
-            fmt_init || [fmt_cls isSubclassOfClass:objc_getClass("NSMutableString")];
-        id answer = fmt_mutable ? [out mutableCopy] : [out copy];
+        const bool fmt_mutable = object_isClass(receiver) &&
+                                 [(Class)receiver isSubclassOfClass:objc_getClass("NSMutableString")];
+        id answer = fmt_init      ? textMadeByItsAllocation(receiver, belongsToTheGuest(receiver), out)
+                    : fmt_mutable ? [out mutableCopy]
+                                  : [out copy];
         // Owned only where the selector says so. -initWithFormat: answers
         // with a reference its caller owns; +stringWithFormat: and
         // -stringByAppendingFormat: with one it does not, and handing those a
@@ -203,10 +208,8 @@
             return result;
         }
         ++messages_;
-        // An init is answered mutable, for the reason the variadic path above
-        // gives: the placeholder answers for both classes and the guest may
-        // append to what it just built.
-        returnToGuest(interpreter, handleFor((void*)[out mutableCopy]));
+        returnToGuest(interpreter, handleFor((void*)textMadeByItsAllocation(
+                                       receiver, belongsToTheGuest(receiver), out)));
         result.handled = true;
         return result;
     }
