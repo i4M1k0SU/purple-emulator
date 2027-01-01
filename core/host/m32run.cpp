@@ -1392,6 +1392,26 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --later-turn <sdk>/<shown>/<held>/<accepts>/<turned|began> ...: the orientation an app is
+    // turned to for the controller whose view is the one left in its window, 0 for none:
+    // <accepts> the orientations it takes, as digits, "-" for none. See turnForALaterController.
+    if (argc >= 3 && !strcmp(argv[1], "--later-turn")) {
+        for (int i = 2; i < argc; ++i) {
+            double sdk = 0;
+            int shown = 0, held = 0;
+            char accepts[8] = {0}, turned[8] = {0};
+            unsigned mask = 0;
+            if (sscanf(argv[i], "%lf/%d/%d/%7[-0-9]/%7[a-z]", &sdk, &shown, &held, accepts, turned) != 5) {
+                printf("%s\t?\n", argv[i]);
+                continue;
+            }
+            for (const char* c = accepts; *c; ++c)
+                if (*c != '-') mask |= 1u << (*c - '0');
+            printf("%s\t%d\n", argv[i],
+                   turnForALaterController(sdk, shown, held, mask, !strcmp(turned, "turned")));
+        }
+        return 0;
+    }
     // --touch-callback <selector>=<encoding> ...: whether a guest's method of
     // that name and encoding is one of UIKit's touch callbacks. See
     // isATouchCallback.

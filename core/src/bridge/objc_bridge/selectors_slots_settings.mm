@@ -1966,6 +1966,8 @@ void setGuestWindowShownHook(void (*hook)(void* window)) { g_window_shown_hook =
 
 // See objc_bridge.h. Null for a host that turns no controller's view.
 void (*g_controller_view_in_window_hook)(void* window, void* controller) = nullptr;
+void (*g_view_taken_out_hook)(void* window) = nullptr;
+void setGuestViewTakenOutHook(void (*hook)(void* window)) { g_view_taken_out_hook = hook; }
 
 void setGuestControllerViewInWindowHook(void (*hook)(void* window, void* controller)) {
     g_controller_view_in_window_hook = hook;

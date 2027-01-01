@@ -17909,6 +17909,71 @@ def check_a_later_controllers_view_is_left_upright() -> None:
           "- `IOS32_LATER_CONTROLLER_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
 
 
+@tier("mac")
+def check_an_app_is_turned_for_the_controller_left_in_its_window() -> None:
+    """A game with its menus upright and its play in landscape is turned as the play comes.
+
+    The view of the play's controller, which takes the landscapes alone, went into the window in the place
+    of the menus', whose controllers take portrait alone. The game does nothing for the turn itself. It was
+    drawn the long side across in the upright window, a third of it off the screen, or upright on its side.
+    """
+    print("\nan app is turned for the controller whose view is the one left in its window")
+    # <sdk>/<shown>/<held>/<accepts>/<whether it is in landscape for one of these>
+    asked = {
+        "3.1/1/1/34/began": "3",      # the play, over menus that are upright alone
+        "0/1/1/34/began": "3",
+        "5.1/1/4/34/began": "4",      # the landscape the host is held in, where it takes that one
+        "4.0/1/4/3/began": "3",
+        "4.0/1/1/4/began": "4",
+        "6.0/1/1/34/began": "0",      # from iOS 6 UIKit turned nothing in a window without a root
+        "4.0/1/1/1234/began": "0",    # one that takes the way the app is shown
+        "4.0/3/3/34/turned": "0",
+        "4.0/1/1/-/began": "0",       # one that takes none
+        "4.0/1/1/2/began": "0",
+        "4.0/3/3/1/turned": "1",      # the menus again
+        "4.0/4/4/12/turned": "1",
+        "4.0/3/3/1/began": "0",       # an app in landscape from its launch keeps it: the view is left upright
+        "4.0/3/3/4/began": "4",       # the other landscape alone
+        "4.0/0/1/34/began": "0",
+        "4.0/3/3/-/turned": "0",
+        "4.0/3/3/2/turned": "0",      # upside down is no orientation an app is turned to
+        "4.0/3/1/14/began": "4",      # held upright, which says nothing of which landscape
+    }
+    for env, want in ((None, list(asked.values())), ("0", ["0"] * len(asked))):
+        r = subprocess.run([str(M32RUN), "--later-turn", *asked], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, **({"IOS32_TURN_FOR_A_LATER_ONE": env} if env else {})))
+        check("m32run --later-turn" + (", with IOS32_TURN_FOR_A_LATER_ONE=0" if env else ""),
+              [line.split("\t")[1] for line in r.stdout.splitlines()], want)
+    rotation = read_source("core/host/guest_runtime/runtime_rotation.mm")
+    look = _part(rotation, "static void turnForTheControllerLeftInTheWindow() {")
+    check("it is the window's first now, of a root the app did not set, and no view the app turns itself",
+          _in_order_text(look, "guestTopController(&w, &root, &adopted);", "if (!vc || vc != root || !adopted",
+                         "vc.viewIfLoaded.window != w", "ios32::turnForALaterController(",
+                         "guestGLViewBesideTheController(vc) || guestViewRefusingTheTurn(vc)",
+                         "turnWithTheDevice(to, shown, g_session_number, 8);", "g_device_set_handler(to);"), True)
+    check("...the first whose view is there, where the launcher's root has gone",
+          "if (*adopted && !r.viewIfLoaded.window && ios32::guestLinkedSdkTold() < 6.0)\n"
+          "                if (void* const next = g_session->bridge->firstControllerIn((__bridge void*)w))"
+          in _part(rotation, "static UIViewController* guestTopController("), True)
+    check("...and an app so turned no longer has its window turned for what it says of the bar",
+          "if (g_turned_for_a_later_one && g_turned_for_a_later_one == g_session_number) return NO;"
+          in _part(rotation, "+ (BOOL)guestTurnsItself {"), True)
+    runtime = read_source("core/host/guest_runtime.mm")
+    check("looked at as a controller's view goes in and as a view is taken out",
+          ("    lookWhoIsLeftInTheWindow();\n" in _part(runtime, "static void onGuestControllerViewInItsWindow("
+                                                       "void* window_ptr, void* controller_ptr) {"),
+           "setGuestViewTakenOutHook([](void*) { lookWhoIsLeftInTheWindow(); });"
+           in read_source("core/host/guest_runtime/runtime_launch.mm"),
+           "if (left) g_view_taken_out_hook((void*)left);"
+           in read_source("core/src/bridge/objc_bridge/trampoline_helpers.mm")), (True,) * 3)
+    chrome = (ROOT / "ios32" / "GuestChrome.swift").read_text()
+    check("what is turned as the window's furniture is not the view of a controller left in it",
+          "let roots = w.rootViewController?.viewIfLoaded.flatMap { $0.isDescendant(of: w) ? $0 : nil }\n"
+          "        let root = roots ?? asTheyCame(w.subviews)" in chrome, True)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_TURN_FOR_A_LATER_ONE=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
 # The part that says what a controller answers, whole, with a window of plain
 # views: fw.barasked.* of tools/devprobe, whose numbers the check has.
 _CONTROLLERS_OWN_DRIVER = r"""

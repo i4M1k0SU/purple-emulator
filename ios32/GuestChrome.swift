@@ -5494,8 +5494,11 @@ enum GuestTransition {
         // wrapper is the window's subview from then on -- it fills the window
         // and answers every test below, so a settle after the adoption turned
         // the whole app on its side.
-        let root = w.rootViewController?.view
-            ?? asTheyCame(w.subviews).first { ($0.next as? UIViewController)?.view === $0 }
+        //
+        // As long as it is there: the view of a root the launcher gave the window may
+        // have gone, and the next controller's is the one that is turned.
+        let roots = w.rootViewController?.viewIfLoaded.flatMap { $0.isDescendant(of: w) ? $0 : nil }
+        let root = roots ?? asTheyCame(w.subviews).first { ($0.next as? UIViewController)?.view === $0 }
         return w.subviews.filter { v in
             guard v.transform.isIdentity else { return false }
             if let root, root.isDescendant(of: v) { return false }

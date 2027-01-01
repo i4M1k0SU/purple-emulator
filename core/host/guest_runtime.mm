@@ -85,6 +85,7 @@ using namespace ios32;
 // definition, after +reconsiderGuestRotation.
 static void onGuestWindowShown(void* window);
 static void onGuestControllerViewInItsWindow(void* window, void* controller);
+static void lookWhoIsLeftInTheWindow();
 
 namespace {
 
@@ -155,6 +156,9 @@ int g_device_set_in_the_launch = 0;
 // Where the app's own setting of its device last turned it, while the device is held
 // another way: no turn of the scene. 0 for none.
 int g_turned_by_the_guest = 0;
+// The session whose app is in landscape for a controller that came after the first one's view had
+// gone, 0 for none: see turnForTheControllerLeftInTheWindow.
+uint64_t g_turned_for_a_later_one = 0;
 void (^g_device_set_handler)(NSInteger) = nil;
 // Set while a controller is asked, for the rule a guest is turned by, which
 // orientations it accepts. A controller may turn its app itself as it is
@@ -1585,6 +1589,7 @@ static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewContro
 // makes as it launches, and UIKit turned that one like any other.
 static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_ptr) {
     if (!g_session || !window_ptr || !controller_ptr) return;
+    lookWhoIsLeftInTheWindow();
     if (screenFollowsOrientation()) {
         turnTheFirstControllerOfTheLandscapeScreen((__bridge UIWindow*)window_ptr,
                                                 (__bridge UIViewController*)controller_ptr);

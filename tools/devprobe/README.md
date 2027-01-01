@@ -793,6 +793,14 @@ device says before a run; a case under fixed conditions reads none of it.
   lies in front, which was put in once more and what the second accepts. Each is
   a launch of its own, asked for by name, in a bundle linked before iOS 6 whose
   Info.plist names no orientation (docs/uikit.md, the same section).
+- `cases/fw_next_controller.m` (device), `fw.next.*`: a controller's view that
+  takes the place of another's in the window after the launch, the first of a
+  controller that is upright alone and the next of one that takes the landscapes
+  alone, or every orientation: whether UIKit turns it as it goes in, with the
+  device held on its side before or turned after, with the status bar set by the
+  app, and with the first controller let go. Each case is a launch of its own,
+  asked for by name, in a bundle linked before iOS 6 (docs/uikit.md, "An app
+  turned for a later controller").
 - `cases/fw_shared_view.m` (device), `fw.shared.view.*`: one view given to two
   controllers: which of them UIKit asks about the orientation and tells of the
   turn at the launch, by what each accepts, by whether the view was in the window

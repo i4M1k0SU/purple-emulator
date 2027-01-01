@@ -12,6 +12,22 @@ bool aLaterControllersViewIsLeftUpright(double linked_sdk, bool one_was_turned, 
     return !off && linked_sdk < 6.0 && one_was_turned && on_its_own && !accepts_a_landscape;
 }
 
+// See objc_bridge.h.
+int turnForALaterController(double linked_sdk, int shown, int held, unsigned accepts,
+                            bool turned_for_one) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TURN_FOR_A_LATER_ONE");
+        return v && *v == '0';
+    }();
+    constexpr unsigned kPortrait = 1u << 1, kRight = 1u << 3, kLeft = 1u << 4;
+    accepts &= kPortrait | kRight | kLeft;
+    if (off || !(linked_sdk < 6.0) || shown < 1 || shown > 4 || !accepts || (accepts & (1u << shown)))
+        return 0;
+    if (!(accepts & (kRight | kLeft))) return turned_for_one ? 1 : 0;
+    if ((held == 3 || held == 4) && (accepts & (1u << held))) return held;
+    return accepts & kRight ? 3 : 4;
+}
+
 UprightPlace placeInATurnedWindow(UprightPlace at, int quarter, double upright_w,
                                   double upright_h) {
     if (quarter < 0) return {at.y, upright_w - at.x - at.w, at.h, at.w};

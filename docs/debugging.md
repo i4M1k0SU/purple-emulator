@@ -946,6 +946,11 @@ when unused:
   such a view stays upright, made and shown (docs/uikit.md, "A later
   controller's view is left upright"). The log says "its view stays upright",
   and `m32run --left-upright` says which views those are.
+- `IOS32_TURN_FOR_A_LATER_ONE=0` leaves an app linked before iOS 6 the way it is
+  shown when a controller that refuses it is the one left in its window, as before.
+  Otherwise the app is turned to what that controller accepts ([An app turned for a
+  later controller](uikit.md#an-app-turned-for-a-later-controller)). The log says "is
+  the one left in the window", and `m32run --later-turn` answers the rule.
 - `IOS32_TURNED_FOR_UPRIGHT=0` leaves a view an app linked before iOS 8 put
   straight in its landscape window, and turned a quarter itself, on its side
   there. Otherwise it is placed as it was in the upright window of its day
