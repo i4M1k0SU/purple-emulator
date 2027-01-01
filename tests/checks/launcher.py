@@ -5139,6 +5139,8 @@ enum Ios32Runtime {
 }
 /// A toolbar as apps of the era made one to put two buttons at an end of a bar.
 final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
+/// As a window answers that nobody gave a tint.
+final class Untinted: UIView { override var tintColor: UIColor! { get { nil } set {} } }
 
 @MainActor enum GuestTransition {
 //@@CUT@@
@@ -5162,7 +5164,7 @@ final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
     func picture() -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: 8, height: 44)).image { green.setFill(); $0.fill($0.format.bounds) }
     }
-    let around = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    var around = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     func nav(_ what: String, seen: Bool = false, seven: Bool = false, done: Bool = false,
              _ dress: (UINavigationBar) -> Void) {
         Ios32Runtime.seen = seen
@@ -5194,6 +5196,9 @@ final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
     around.tintColor = green
     nav("in a tinted view") { _ in }
     around.tintColor = nil
+    around = Untinted(frame: around.frame)
+    nav("in a window with no tint") { _ in }
+    nav("tinted, in a window with no tint") { $0.tintColor = green }
 
     func tool(_ what: String, _ bar: UIToolbar = UIToolbar(), seen: Bool = false, seven: Bool = false, held: Bool = false,
               _ dress: (UIToolbar) -> Void = { _ in }) {
@@ -5256,7 +5261,8 @@ def check_an_old_bar_is_drawn_in_the_colour_the_app_gave_it() -> None:
         "makeOpaque(_ bar: UISearchBar) {", "makeOpaque(_ bar: UINavigationBar) {",
         "keepItsOwnLook(_ bar: UINavigationBar,", "keepItsOwnLook(_ bar: UIToolbar,", "picture(of bar: UIToolbar)",
         "standingOnItsFoot(")) + next(
-            line for line in chrome.splitlines(True) if "private static func isBlack(" in line) + "    private static let whitened = NSHashTable<UIBarButtonItem>.weakObjects()\n"
+            line for line in chrome.splitlines(True) if "private static func isBlack(" in line) + "".join(
+            line for line in chrome.splitlines(True) if line.startswith(("    private static let whitened = ", "    private static let systemsTint")))
     why, said = _run_swift_on_catalyst(_BARS_SWIFT.replace("//@@CUT@@", cut))
     check("the bars build and are dressed with Mac Catalyst's UIKit", why, "")
     check("a navigation bar wears the tint at its full strength, its title and items white",
@@ -5273,6 +5279,9 @@ def check_an_old_bar_is_drawn_in_the_colour_the_app_gave_it() -> None:
     check("the white goes with the tint", said.get("tinted and then not"), "plain, title plain, item none, below")
     check("a tint the bar has from the view around it is not its own",
           said.get("in a tinted view"), "plain, title plain, item none, below")
+    check("...nor is the system's, right in a window that answers none",
+          [said.get(k) for k in ("in a window with no tint", "tinted, in a window with no tint")],
+          ["plain, title plain, item none, below", "green, title white, item white, below"])
     check("the tint of an app built against iOS 7 is its items'",
           said.get("tinted, built against iOS 7"), "plain, title plain, item none, behind")
     check("a toolbar has its colour or its picture for a ground",

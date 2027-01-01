@@ -2220,7 +2220,9 @@ A bar the app gave nothing is a choice of the launcher's and not the device's, a
 is leaving out the shading of the time.
 
 The tint is read off the bar, where a nib and an appearance proxy leave it too
-(`eraTint`), and is told from one inherited from the view around it. The items are
+(`eraTint`), and is told from one inherited from the view around it. A window nobody
+gave a tint answers none, and what is right in one has the system's blue, which is no
+colour of the app's. The items are
 given white, and give it back when the bar is no longer such a one. An app
 that gave the tint an alpha of 0, by leaving out the last number, had a bar of the
 right colour on the device; UIKit took the 0 for the items as well here, and drew
