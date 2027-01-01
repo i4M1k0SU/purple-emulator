@@ -3429,6 +3429,16 @@ that window's shape, and its picture lay on its side with a third of the window 
 turn the renderer gives a GL view with its old shape (`giveAViewItsShapeBack`) is such a one
 too, but for the frame in a view of the app's own, which is answered as before.
 
+It is a turn for that window, and stays there. A view the app takes out of it, or puts into
+another view, is given back as the app left it (`aViewLeavesItsWindow`), and is turned anew if
+it comes again. A score library takes its page out as soon as it is there, gives it a frame of
+480 by 320 and a quarter turn of its own, and puts it back: with both turns on it the page lay
+80 points to the right and 80 up. One that comes back turned by the app itself is level and is
+given none (`keepFurnitureToTheGlass`). And a page may be turned while it stays: an upright
+window's view that is given the frame of the landscape screen has that frame taken for the
+window's bounds, and as the app's quarter turn follows, its bounds are made the wide ones the
+app meant (`placeAViewLeftUpright`).
+
 **A guest's window.** Turned for the landscape the guest is told it is in --
 its own `-setStatusBarOrientation:`, then its plist's -- where that is a
 landscape, and otherwise for the one the host is turned for

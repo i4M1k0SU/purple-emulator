@@ -978,6 +978,7 @@ struct GuestAddsViews {
         on = true;
 #if TARGET_OS_IPHONE
         if (view) Ios32PutsAViewIn((UIView*)view);
+        if (view) aViewLeavesItsWindow(view, receiver);
         if (view) Ios32PutsAPartBack((UIView*)view);
         if (view && receiver && !object_isClass((id)receiver) && [(id)receiver isKindOfClass:UIView.class])
             Ios32PutsIntoAControl((UIView*)receiver, (UIView*)view);
@@ -1059,6 +1060,7 @@ struct GuestMovesARoot {
             if (![receiver isKindOfClass:UIView.class]) return;
             UIView* const v = receiver;
             b.aViewIsTakenOut((void*)v);
+            aViewLeavesItsWindow((void*)v, nullptr);
             Ios32TakesTheTransitionOut(v);
             UIWindow* const w = v.window;
             const auto& ours = b.guestWindows();

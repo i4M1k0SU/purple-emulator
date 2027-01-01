@@ -2269,7 +2269,9 @@ enum GuestTransition {
         // side.
         Ios32Runtime.reconsiderGuestRotation(
             withTurnedFurniture: Ios32Runtime.guestWindows().contains { w in
-                w.subviews.contains { turnedFurniture.contains($0) && !($0 is UIImageView) } &&
+                w.subviews.contains {
+                    turnedFurniture.contains($0) && Ios32Runtime.turnOfOurs(on: $0) != 0 && !($0 is UIImageView)
+                } &&
                     !w.subviews.contains { drawsUnturned($0) }
             })
         // Which windows are kept upright, asked after the screen is decided
@@ -5382,6 +5384,10 @@ enum GuestTransition {
     ///
     /// What the guest gave such a view since -- a place, a size, a transform -- it
     /// gave it in the upright window, and keeps: see ios32::aViewHasATurnOfOurs.
+    ///
+    /// One the guest took out of the window has the turn no more, and is given it again
+    /// where it is put back as it was (see ios32::aViewLeavesItsWindow). But not one
+    /// it turned itself meanwhile, to fill the upright window: that one is level.
     private static func keepFurnitureToTheGlass(_ w: UIWindow) {
         guard !Ios32Runtime.guestTurnsItself() else { return }
         let upright = w.bounds.height > w.bounds.width
@@ -5389,6 +5395,10 @@ enum GuestTransition {
         // A pool of its own, as above.
         autoreleasepool {
             for v in w.subviews where turnedFurniture.contains(v) {
+                if v.layer.value(forKey: "ios32TurnUndone") as? Bool == true {
+                    turnedFurniture.remove(v)
+                    continue
+                }
                 guard Ios32Runtime.turnOfOurs(on: v) != quarter else { continue }
                 if upright { turnedFurniture.remove(v) }
                 turnFurniture(v, to: quarter, in: w)
@@ -5469,11 +5479,14 @@ enum GuestTransition {
     }
 
     /// Gives a view its window kept the quarter turn `quarter`, or none, in place
-    /// of the one it has, about the middle of the window that lay across.
+    /// of the one it has, about the middle of the window that lay across -- or, for
+    /// one that has none, of the upright one its place is in.
     private static func turnFurniture(_ v: UIView, to quarter: Int, in w: UIWindow) {
-        let by = Landscape.quarters(quarter - Ios32Runtime.turnOfOurs(on: v)), now = w.bounds.size
-        let off = CGPoint(x: v.center.x - max(now.width, now.height) / 2,
-                          y: v.center.y - min(now.width, now.height) / 2).applying(by)
+        let had = Ios32Runtime.turnOfOurs(on: v)
+        let by = Landscape.quarters(quarter - had), now = w.bounds.size
+        let long = max(now.width, now.height) / 2, short = min(now.width, now.height) / 2
+        let off = CGPoint(x: v.center.x - (had != 0 ? long : short),
+                          y: v.center.y - (had != 0 ? short : long)).applying(by)
         v.transform = v.transform.concatenating(by)
         v.center = CGPoint(x: now.width / 2 + off.x, y: now.height / 2 + off.y)
         Ios32Runtime.setTurnOfOurs(quarter, on: v)

@@ -1208,6 +1208,11 @@ void aViewWasShapedForItsWindow();
 // for a GL view given its old shape back (watchTheTurn). Main thread only.
 void aViewHasATurnOfOurs(void* view, int quarter);
 int theTurnOfOursOn(void* view);
+// The guest takes `view` out of its superview, or puts it into `into`, another view: a
+// turn of ours is taken off it first, with its middle where it was in the upright
+// window. The turn is for the window that lies across, and out of it the view has what
+// the guest gave it. Not one GL is drawn in, whose turn the renderer looks after.
+void aViewLeavesItsWindow(void* view, void* into);
 
 // Whether a window of the guest's is kept upright, the portrait screen it was
 // framed as, and given the launcher's quarter turn as a whole -- the turn a

@@ -4999,6 +4999,7 @@ static void Ios32AGuestTurnsAView(PlainWindow* w) { g_placed += w != nil; }
 static int g_told_of;
 static void tellOfIt(void* window) { g_told_of += window != nullptr; }
 static void (*g_view_taken_out_hook)(void* window) = tellOfIt;
+static void aViewLeavesItsWindow(void*, void*) {}
 //@@RULE@@
 }  // namespace ios32
 using namespace ios32;
@@ -18431,6 +18432,70 @@ int main() {
             say((of + ", with a middle").c_str(), v);
             place(v, "setFrame:", 0, 0, 480, 320);
             say((of + ", with the window's bounds").c_str(), v);
+            // A page made the landscape screen's size, in the middle of the upright window and turned
+            // a quarter to fill it; with its middle left where the frame put it; and, of the same
+            // frame, what is not such a page.
+            const CGAffineTransform back = CGAffineTransformMake(0, -quarter, quarter, 0, 0, 0);
+            place(v, "setCenter:", 160, 240, 0, 0);
+            give(v, CGAffineTransformMakeScale(1, 1));
+            say((of + ", a wide page before its turn").c_str(), v);
+            give(v, back);
+            say((of + ", a wide page turned").c_str(), v);
+            give(v, CGAffineTransformIdentity);
+            give(v, back);
+            say((of + ", and turned again").c_str(), v);
+            give(v, CGAffineTransformIdentity);
+            place(v, "setFrame:", 0, 0, 480, 320);
+            give(v, back);
+            say((of + ", a wide page turned where it is").c_str(), v);
+            v.bounds = CGRectMake(0, 0, 200, 100);
+            give(v, back);
+            say((of + ", and made smaller and turned again").c_str(), v);
+            give(v, CGAffineTransformIdentity);
+            place(v, "setFrame:", 0, 0, 480, 320);
+            place(v, "setFrame:", 0, 40, 320, 400);
+            give(v, back);
+            say((of + ", one given another frame").c_str(), v);
+        }
+        // One the app takes out of the window, or puts elsewhere, and gives a place and a turn of its own.
+        UIView* const box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        for (int quarter = -1; quarter <= 1; quarter += 2) {
+            const std::string of = quarter < 0 ? "right" : "left";
+            auto kept = [&] {
+                UIView* const v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+                [window addSubview:v];
+                v.transform = CGAffineTransformMake(0, quarter, -quarter, 0, 0, 0);
+                v.center = CGPointMake(240, 160);
+                aViewHasATurnOfOurs(v, quarter);
+                return v;
+            };
+            auto lies = [&](const char* what, UIView* v) {
+                const CGAffineTransform t = v.transform;
+                printf("%s, %s: %d, %.0fx%.0f at %.0f,%.0f, %g %g %g %g\n", of.c_str(), what, theTurnOfOursOn(v),
+                       v.bounds.size.width, v.bounds.size.height, v.center.x, v.center.y, t.a, t.b, t.c, t.d);
+            };
+            UIView* page = kept();
+            aViewLeavesItsWindow(page, window);
+            lies("put into its window again", page);
+            aViewLeavesItsWindow(page, nullptr);
+            lies("taken out", page);
+            [page removeFromSuperview];
+            place(page, "setFrame:", 0, 0, 480, 320);
+            place(page, "setCenter:", 160, 240, 0, 0);
+            give(page, CGAffineTransformMake(0, 1, -1, 0, 0, 0));
+            lies("a page turned out of its window", page);
+            UIView* moved = kept();
+            give(moved, CGAffineTransformMakeScale(2, 3));
+            place(moved, "setCenter:", 160, 200, 0, 0);
+            aViewLeavesItsWindow(moved, box);
+            lies("put into another view", moved);
+            [box addSubview:moved];
+            aViewHasATurnOfOurs(moved, quarter);
+            aViewLeavesItsWindow(moved, nullptr);
+            lies("out of a view that is no window", moved);
+            UIView* drawn = turned(window, quarter);
+            aViewLeavesItsWindow(drawn, nullptr);
+            lies("one GL is drawn in", drawn);
         }
         UIView* holder = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 480, 320)];
         [window addSubview:holder];
@@ -18486,6 +18551,23 @@ def check_a_turn_of_ours_is_kept_under_the_apps_transform() -> None:
               [said.get(f"{of}, {k}") for k in ("with a frame", "with a middle", "with the window's bounds")],
               [{"right": "320x400 from 40,320 to 440,0", "left": "320x400 from 440,0 to 40,320"}[of],
                {"right": "320x400 from 0,320 to 400,0", "left": "320x400 from 480,0 to 80,320"}[of], whole[of]])
+        check("...but for a page of the landscape's size that the app turns a quarter to fill the upright window: it is level",
+              [said.get(f"{of}, {k}") for k in ("a wide page before its turn", "a wide page turned", "and turned again",
+                                                "a wide page turned where it is",
+                                                "and made smaller and turned again", "one given another frame")],
+              [whole[of], "480x320 from 0,0 to 480,320", "480x320 from 0,0 to 480,320",
+               {"right": "480x320 from -80,-80 to 400,240", "left": "480x320 from 80,80 to 560,400"}[of],
+               {"right": "200x100 from 60,30 to 260,130", "left": "200x100 from 220,190 to 420,290"}[of],
+               {"right": "320x400 from 80,-40 to 400,360", "left": "320x400 from 80,-40 to 400,360"}[of]])
+        # Before: the turn stayed on it, and the page's frame was given to a turned view.
+        on = {"right": "-1, 320x480 at 240,160, 0 -1 1 0", "left": "1, 320x480 at 240,160, 0 1 -1 0"}[of]
+        check("...and one that leaves the window leaves the turn there, with its place in the upright one",
+              [said.get(f"{of}, {k}") for k in ("put into its window again", "taken out", "a page turned out of its window",
+                                                "put into another view")],
+              [on, "0, 320x480 at 160,240, 1 0 0 1", "0, 480x320 at 160,240, 0 1 -1 0", "0, 320x480 at 160,200, 2 0 0 3"])
+        check("...but not one that was in no window, and not one GL is drawn in",
+              [(said.get(f"{of}, {k}") or "?").split(",")[0] for k in ("out of a view that is no window", "one GL is drawn in")],
+              [on.split(",")[0]] * 2)
     check("in a view that fills the window, and out of one, a transform is taken so and a frame is as it was",
           [said.get(k) for k in ("in a holder", "in a holder, its frame", "in a holder, after that",
                                  "taken out and put back", "the turn on it")],
@@ -18502,6 +18584,12 @@ def check_a_turn_of_ours_is_kept_under_the_apps_transform() -> None:
     check("...and once for a class of the app's that has the method itself, as it asks UIKit's",
           'classDescendsFrom(receiverNativeClass(), objc_getClass("UIView")) &&\n'
           '            (super || !guestImplements((void*)receiver, sel_name))) {\n            const int stacked' in bridge, True)
+    sends = read_source("core/src/bridge/objc_bridge/trampoline_helpers.mm")
+    check("the app's sends that move a view say so before UIKit has them",
+          (_in_order_text(sends, "struct GuestAddsViews {", "if (view) aViewLeavesItsWindow(view, receiver);",
+                          "struct GuestTakesViewDown {"),
+           _in_order_text(sends, "struct GuestMovesARoot {", "UIView* const v = receiver;",
+                          "aViewLeavesItsWindow((void*)v, nullptr);", "UIWindow* const w = v.window;")), (True, True))
     check("the renderer's own turn of a GL view is one of them",
           "ios32::aViewHasATurnOfOurs(v, left ? 1 : -1);" in read_source("core/src/metal_gl.mm"), True)
 
