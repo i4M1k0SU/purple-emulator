@@ -236,6 +236,18 @@ origin stays at the corner rather than below the bar: the launcher's own bar
 is above the guest's window. `IOS32_ARCHIVED_FRAME=0` (docs/debugging.md)
 turns the rule off, and `m32run --archived-view` answers it for any size.
 
+One answer of the iPhone 5's is not followed. It sets a part of a page to the
+whole screen too: a view whose mask lets neither side follow and that is
+smaller than the screen both ways. A game built for iOS 3.2 keeps the
+controller of such a page, 638x328, in its main nib with the flag on, and lays
+the page over a box of that size on an iPad by its centre alone. Made 768x1024
+there, it lay 348 points too high and 65 too far left, and its "Close", outside
+the box, got no touch: the game could not be gone on with, and it shipped so.
+Such a view keeps its nib's size (`pinned` of `archivedViewSize`). A view as
+wide as the screen is none of these, nor is a phone's whole page, upright or
+on its side, on an iPad's screen; and the views known to need the frame let
+both sides follow.
+
 ## A view made in code, given the application frame's size
 
 A controller of iOS 3 to 9 with no nib had its view made at the default

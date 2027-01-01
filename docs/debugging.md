@@ -821,9 +821,11 @@ when unused:
   `autoresizesArchivedViewToFullSize` is off (IB's "Resize View From NIB",
   which a nib archives only when it is off, read from the controller's
   archive as it is decoded; a controller made in code has it off), one with
-  a parent, and a popover's content are left alone. The origin stays at the
-  corner. A game that measures `[self view]` in `-awakeFromNib`, to make its
-  framebuffer and choose its layout from it, sees what it saw on a device.
+  a parent, and a popover's content are left alone, and so is a part of a
+  page: a view smaller than the screen both ways whose mask lets neither side
+  follow. The origin stays at the corner. A game that measures `[self view]`
+  in `-awakeFromNib`, to make its framebuffer and choose its layout from it,
+  sees what it saw on a device.
   The log says ".nib's view is ...; set to ..." where it was applied, four
   times at most, and `m32run --archived-view` answers for any size.
 - `IOS32_LOADVIEW_FRAME=0` leaves the view UIKit's own `-loadView` made for
