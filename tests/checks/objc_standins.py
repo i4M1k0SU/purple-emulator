@@ -20349,3 +20349,145 @@ def check_the_keyboard_comes_up_in_any_window() -> None:
     check("the hook is put in with the era's others", _in_order_text(
         _part(call, "static void installEraUIKitDefaults(void) {"), "if (!eraUIKitWanted()) return;",
         "installTheKeyboardInAnyWindow();"), True)
+
+
+_ITS_OWN_CALL_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <dlfcn.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <ptrauth.h>
+#include <atomic>
+#include <functional>
+#include <string>
+@interface Guest : UIView
+@end
+static double g_linked;
+static double guestLinkedSdkTold() { return g_linked; }
+static unsigned versionThatTook(const char* cls, const char* name) { return !strcmp(cls, "UIView") && !strcmp(name, "role") ? 17 : 0; }
+//@@TOOK@@
+namespace ios32 {
+struct ObjCBridge {
+    static ObjCBridge* live() { static ObjCBridge b; return &b; }
+    bool isSynthesisedClass(const void* c) { return c == (const void*)Guest.class; }
+};
+}
+//@@CALLER@@
+//@@MASK@@
+static int g_itself;
+static id g_first;
+static int g_adds;
+@implementation Guest
+- (void)layoutSubviews { g_itself = calledByUIKitItself(g_first); }
+- (void)addSubview:(UIView*)view { ++g_adds; [super addSubview:view]; }
+@end
+static void say(const char* what, int value) { printf("%s: %d\n", what, value); }
+static void asked(const char* what, void (^how)(Guest*)) {
+    Guest* const view = [[Guest alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+    g_itself = -1;
+    how(view);
+    say(what, g_itself);
+}
+static void put(const char* what, SEL sel, Class of) {
+    UIView* const view = [[of alloc] init];
+    UIView* const mask = [UIView new];
+    UIView* const other = [UIView new];
+    [view addSubview:other];
+    view.maskView = mask;
+    const uintptr_t beside = sel == @selector(insertSubview:atIndex:) ? 0 : (uintptr_t)other;
+    const int before = g_adds;
+    bool taken = false, raised = false;
+    @try {
+        ((void (*)(id, SEL, id, uintptr_t))class_getMethodImplementation(UIView.class, sel))(view, sel, mask, beside);
+    } @catch (NSException* e) {
+        raised = true;
+        taken = ios32TakesItsMaskIn(view, sel, e, [&](size_t i, void* into) {
+            if (i == 2) *(id*)into = mask;
+            if (i == 3) *(uintptr_t*)into = beside;
+        });
+    }
+    printf("%s: raised %d, taken %d, at %ld of %lu, mask %d, adds %d\n", what, raised, taken, (long)[view.subviews indexOfObject:mask],
+           (unsigned long)view.subviews.count, view.layer.mask != nil, g_adds - before);
+}
+int main() {
+    @autoreleasepool {
+        auto took = [](const char* what, double linked, Class cls, const char* name) {
+            g_linked = linked;
+            say(what, versionThatTookTheName(cls, name));
+        };
+        took("a name from above it", 9.3, UIButton.class, "role");
+        took("...for an app that knew it", 17.0, UIButton.class, "role");
+        took("a view's mask", 7.1, UIButton.class, "maskView");
+        took("...and its setter", 7.1, UIView.class, "setMaskView:");
+        took("...for an app that knew it too", 8.0, UIButton.class, "maskView");
+        took("a mask of another's", 7.1, CALayer.class, "maskView");
+        took("an old name", 3.0, UIButton.class, "center");
+        asked("a layout of UIKit's", ^(Guest* v) { [v setNeedsLayout]; [v layoutIfNeeded]; });
+        asked("the app's own call", ^(Guest* v) { [v layoutSubviews]; });
+        asked("a perform", ^(Guest* v) { [v performSelector:@selector(layoutSubviews)]; });
+        asked("a list's", ^(Guest* v) { [@[v] makeObjectsPerformSelector:@selector(layoutSubviews)]; });
+        asked("a timer's", ^(Guest* v) {
+            [[NSTimer timerWithTimeInterval:1 target:v selector:@selector(layoutSubviews) userInfo:nil repeats:NO] fire];
+        });
+        asked("a control's action", ^(Guest* v) {
+            [(UIApplication*)class_createInstance(UIApplication.class, 0) sendAction:@selector(layoutSubviews) to:v from:nil forEvent:nil];
+        });
+        asked("with a gesture", ^(Guest* v) { g_first = [UITapGestureRecognizer new]; [v setNeedsLayout]; [v layoutIfNeeded]; });
+        put("added", @selector(addSubview:), UIView.class);
+        put("at an index", @selector(insertSubview:atIndex:), UIView.class);
+        put("below another", @selector(insertSubview:belowSubview:), UIView.class);
+        put("above another", @selector(insertSubview:aboveSubview:), UIView.class);
+        put("added to a guest's", @selector(addSubview:), Guest.class);
+        UIView* const view = [UIView new];
+        view.maskView = [UIView new];
+        bool taken = true;
+        @try { [view addSubview:view]; }
+        @catch (NSException* e) { taken = ios32TakesItsMaskIn(view, @selector(addSubview:), e, [&](size_t, void* into) { *(id*)into = view; }); }
+        say("another refusal", taken);
+        say("...and the mask stays", view.layer.mask != nil);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_what_todays_uikit_does_with_an_older_name() -> None:
+    """UIKit's own call of a method whose name it took since is told from the app's, and a mask goes in as a subview.
+
+    -updateProperties came with iOS 26, and UIKit calls it in every layout. A guest's method of the name is its own: it
+    runs for the guest's sends, for a control's action, for a timer and a perform, and UIKit is given UIKit's own. Who
+    calls is read off the stack, so the cut is run where UIKit, CoreFoundation and Foundation do it themselves, with
+    -layoutSubviews in the name's place.
+
+    A view that is the mask of the one it is put into went in, on an iPhone 5 by each of the three sends that were
+    asked (fw_mask_subview), and was the mask no more. Today's UIKit raises, and the rest of an app's method is gone."""
+    print("\nwhat today's UIKit does with an older name")
+    keyed = read_source("core/src/bridge/objc_bridge/keyed_accessors.mm")
+    caller = keyed[keyed.index("namespace {\n\nconst void* imageOf("):keyed.rindex("#endif")]
+    mask = _part(read_source("core/src/bridge/objc_bridge/msgsend_invocation_format.mm"), "bool ios32TakesItsMaskIn(") + "\n}\n"
+    took = _part(keyed, "unsigned versionThatTookTheName(") + "\n}\n"
+    error, answers = _catalyst_run(_ITS_OWN_CALL_DRIVER.replace("//@@CALLER@@", caller).replace("//@@MASK@@", mask)
+                                   .replace("//@@TOOK@@", took), "its_own_call")
+    said = dict(answers)
+    check("the calls run", error, "")
+    check("a name is a later one where a class above it took it after the app's SDK, a view's mask among them",
+          [said.get(k) for k in ("a name from above it", "...for an app that knew it", "a view's mask", "...and its setter",
+                                 "...for an app that knew it too", "a mask of another's", "an old name")],
+          ["17", "0", "8", "8", "0", "0", "0"])
+    check("a layout is UIKit's own call, and the app's is not", (said.get("a layout of UIKit's"), said.get("the app's own call")),
+          ("1", "0"))
+    check("...nor is what the app has another framework call, or a control, or a gesture",
+          [said.get(k) for k in ("a perform", "a list's", "a timer's", "a control's action", "with a gesture")], ["0"] * 5)
+    check("a mask goes in where it was put, and is the mask no more",
+          [said.get(k) for k in ("added", "at an index", "below another", "above another")],
+          ["raised 1, taken 1, at 1 of 2, mask 0, adds 0", "raised 1, taken 1, at 0 of 2, mask 0, adds 0",
+           "raised 1, taken 1, at 0 of 2, mask 0, adds 0", "raised 1, taken 1, at 1 of 2, mask 0, adds 0"])
+    check("...by UIKit's own method, not once more by the app's", said.get("added to a guest's"),
+          "raised 1, taken 1, at 1 of 2, mask 0, adds 0")
+    check("any other refusal stands", (said.get("another refusal"), said.get("...and the mask stays")), ("0", "1"))
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("both ways a send is made ask for it", bridge.count("if (raised && ios32TakesItsMaskIn(receiver, sel, raised, [&]("), 2)
+    entry = _part(bridge, "static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* user) {")
+    check("the framework is given its own first of all",
+          0 < entry.find("if (t->taken_from) {") < entry.find("calledByUIKitItself(") < entry.find("class_getMethodImplementation(t->taken_from,")
+          < entry.find("ffi_call(cif, FFI_FN(own), ret, avalues);") < entry.find("answerMainQueueFirst"), True)

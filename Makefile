@@ -30,13 +30,13 @@ CXXFLAGS ?= -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -fno-strict-al
 # capstone's headers are its submodule's, and libffi's are the three its
 # configure would make (third_party/libffi-config): see "capstone and libffi"
 # below.
-INCLUDES  = -Icore/include -I$(LIBFFI_CONFIG) -I$(CAPSTONE)/include \
+INCLUDES  = -Icore/include -I$(BUILD)/gen -I$(LIBFFI_CONFIG) -I$(CAPSTONE)/include \
             -I$(shell xcrun --sdk macosx --show-sdk-path)/usr/include/libxml2
 BUILD     = build
 
 CORE_SRC  = core/src/guest_memory.cpp core/src/image.cpp core/src/interpreter.cpp \
             core/src/recompiler_runtime.cpp core/src/glsl_msl.cpp \
-            core/src/standins.cpp \
+            core/src/standins.cpp core/src/bridge/taken_names.cpp \
             core/src/lower/macho.cpp
 # The JIT's host side, deliberately outside CORE_SRC: the class that owns the
 # code buffer and runs the Rust JIT (rust/crates/ios32-jit), and the buffer.
@@ -563,6 +563,22 @@ $(BUILD)/generated_bridges.checked: core/src/bridge/generated_bridges.mm $(HAND_
 	@touch $@
 
 $(BUILD)/core/src/bridge/generated_bridges.o: $(BUILD)/generated_bridges.checked
+
+# ------------------------------------------- the names the frameworks took since
+#
+# Which names a framework gave its older classes with iOS 10 and later, read from the headers of the iOS SDK
+# there is, and made again when that is another one. The Mac's build and the app's both read it; the project's
+# phase "List the names the frameworks took" asks for it. See tools/generate_taken_names.py.
+.PHONY: taken-names
+taken-names: $(BUILD)/gen/taken_names.inc
+$(BUILD)/gen/taken_names.inc: tools/generate_taken_names.py $(BUILD)/gen/ios-sdk
+	$(PYTHON) tools/generate_taken_names.py --sdk iphoneos $@
+# Which SDK that is. Written again only where it is another, as an SDK's files may be older than what was made of
+# the one before.
+$(BUILD)/gen/ios-sdk: FORCE
+	@mkdir -p $(@D)
+	@xcrun --sdk iphoneos --show-sdk-build-version | cmp -s - $@ || xcrun --sdk iphoneos --show-sdk-build-version > $@
+$(BUILD)/core/src/bridge/taken_names.o: $(BUILD)/gen/taken_names.inc
 
 # --------------------------------------------------------- the licences' list
 #

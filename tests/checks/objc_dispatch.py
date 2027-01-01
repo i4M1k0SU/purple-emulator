@@ -1239,18 +1239,20 @@ def check_the_guest_does_not_list_the_aliases() -> None:
     arm = src[src.index('if (sym == "_class_copyMethodList") {'):]
     arm = arm[:arm.index("returnToGuest(interpreter, arr);")]
     at_copy = arm.index("Method* list = cls ? class_copyMethodList(cls, &n) : nullptr;")
-    at_skip = arm.index('if (strncmp(name, "ios32orig_", 10) == 0 || strncmp(name, "ios32impl_", 10) == 0)')
+    at_skip = arm.index('if (strncmp(name, "ios32orig_", 10) == 0 || strncmp(name, "ios32impl_", 10) == 0 ||\n'
+                        '                strncmp(name, "ios32own_", 9) == 0 || strncmp(name, "setIos32own_", 12) == 0)')
     at_count = arm.index("memory_.write<uint32_t>(out, n);")
     check("the aliases are taken out before the count and the array are written",
           (at_copy < at_skip < at_count,
            "list[kept++] = list[i];" in arm[at_skip:at_count],
            "n = kept;" in arm[at_skip:at_count]),
           (True, True, True))
-    # Both families are this side's, and named so by the code that makes them.
+    # Each family is this side's, and named so by the code that makes them.
     check("...and those are the names the aliases are made with",
           ('snprintf(made, sizeof made, "ios32orig_%c%s_%s",' in src,
-           'snprintf(made, sizeof made, "ios32impl_%c%s_%s_%lx",' in src),
-          (True, True))
+           'snprintf(made, sizeof made, "ios32impl_%c%s_%s_%lx",' in src,
+           'return "ios32own_" + (accessor.back()' in src and '"set" + capital(ownKey(name)) + ":"' in src),
+          (True, True, True))
 
 
 @tier("local")

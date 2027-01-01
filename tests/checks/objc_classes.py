@@ -3869,6 +3869,26 @@ __attribute__((objc_root_class)) @interface NSObject @end
 @end
 """
 
+# And names its frameworks took since: see check_an_accessor_that_only_shares_a_name.
+_CLASS_WITH_LATER_NAMES = _CLASS_WITH_OUTLETS + """@interface NSURLRequest : NSObject @end
+@interface NSMutableURLRequest : NSURLRequest @end
+@interface Ios32ProbeTaken : NSMutableURLRequest { int _number; id _object; } @end
+@implementation Ios32ProbeTaken
+- (int)attribution { return _number; }
+- (void)setAttribution:(int)number { _number = number; }
+- (id)cookiePartitionIdentifier { return _object; }
+- (void)setCookiePartitionIdentifier:(id)object { _object = object; }
+@end
+@implementation NSMutableURLRequest (Own)
+- (signed char)assumesHTTP3Capable { return 5; }
+@end
+@interface NSArray : NSObject @end
+@interface NSMutableArray : NSArray @end
+@implementation NSMutableArray (Own)
+- (id)differenceFromArray:(id)other { return other; }
+@end
+"""
+
 _FOUNDATION_STUB = """--- !tapi-tbd
 tbd-version: 4
 targets:         [ armv7-ios ]
@@ -5044,14 +5064,22 @@ def check_an_accessor_that_only_shares_a_name() -> None:
     view for its centre as it is pushed, was answered with the image view.
 
     m32run --keyed has the same clash on a class of Foundation's: an
-    NSOperation whose -threadPriority is an object."""
+    NSOperation whose -threadPriority is an object. And it has the other one,
+    where the kinds agree and the name came to the framework after the guest
+    was built: an NSMutableURLRequest with an -attribution, iOS 15's."""
     print("\nan accessor that only shares its name with a framework's")
     with tempfile.TemporaryDirectory() as tmp:
-        r = subprocess.run([str(M32RUN), str(_class_image(Path(tmp), _CLASS_WITH_OUTLETS)), "--classes", "0", "--keyed"],
-                           capture_output=True, text=True, timeout=180)
-    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
-    at = out.find("accessors that share a framework's names")
-    said = dict(re.findall(r"^  (\S.*?): (.*)$", out[at:], re.M)) if at >= 0 else {}
+        stub = _FOUNDATION_STUB.replace("NSOperation ]", "NSOperation, NSMutableURLRequest, NSURLRequest, NSMutableArray, NSArray ]")
+        image = _class_image(Path(tmp), _CLASS_WITH_LATER_NAMES, stub)
+        runs = [subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", sdk, "--keyed"],
+                               capture_output=True, text=True, timeout=180) for sdk in ("4.3", "26.0")]
+    r = runs[0]
+    both = []
+    for run in runs:
+        out = re.sub(r"\033\[[0-9;]*m", "", run.stdout)
+        at = out.find("accessors that share a framework's names")
+        both.append(dict(re.findall(r"^  (\S.*?): (.*)$", out[at:], re.M)) if at >= 0 else {})
+    said, later = both
     check("a value set by its key is the guest's own accessor's to keep, and is read by it",
           (r.returncode, said.get("a value set by its key is the guest's to read"), said.get("...and is read by its key")),
           (0, "yes", "yes"))
@@ -5062,6 +5090,23 @@ def check_an_accessor_that_only_shares_a_name() -> None:
     check("one of the framework's kind is an override of it, and other keys are the framework's",
           (said.get("an accessor of the framework's kind is an override"), said.get("another key is the framework's")),
           ("77", "yes"))
+    check("a name the framework took since is two things: the guest's own number and the framework's",
+          (said.get("the guest's own number, and the framework's"), said.get("...once the framework has set its own")),
+          ("7, 0", "7, 1"))
+    check("...and the guest's is what key-value coding reads and sets, as the number it is",
+          said.get("...and by its key"), "7, and -5 and 1 once set by it")
+    check("...an object by such a name too, and what a category puts on every object of the framework's",
+          (said.get("an object by such a name is the guest's"), said.get("one on every request is asked by the guest alone")),
+          ("yes; the framework has its own: yes", "5, and 0 for the framework"))
+    check("...and a method one of the classes above it took, which is no accessor",
+          said.get("a method on every list is the guest's alone too"), "yes, and the framework has its own: yes")
+    # A category of Foundation's is answered past for the framework as it is, so that this one is off the class shows in
+    # the log alone.
+    check("...which is not put on the class, as it is for an app linked after",
+          ["category -[NSMutableArray differenceFromArray:]" in run.stderr for run in runs], [False, True])
+    check("...while for an app linked after the name came it is an override, as it is on a device",
+          (later.get("the guest's own number, and the framework's"), later.get("one on every request is asked by the guest alone")),
+          ("7, 7", "5, and 1 for the framework"))
     src = read_source("core/src/bridge/objc_bridge.mm")
     known = src[src.index("        auto known = realm.imps.find({(const void*)target, (const void*)sel});\n"
                           "        if (known != realm.imps.end()) {"):][:900]

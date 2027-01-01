@@ -821,7 +821,8 @@
         unsigned int kept = 0;
         for (unsigned int i = 0; i < n; ++i) {
             const char* name = sel_getName(method_getName(list[i]));
-            if (strncmp(name, "ios32orig_", 10) == 0 || strncmp(name, "ios32impl_", 10) == 0)
+            if (strncmp(name, "ios32orig_", 10) == 0 || strncmp(name, "ios32impl_", 10) == 0 ||
+                strncmp(name, "ios32own_", 9) == 0 || strncmp(name, "setIos32own_", 12) == 0)
                 continue;
             list[kept++] = list[i];
         }

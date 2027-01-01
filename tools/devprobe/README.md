@@ -766,6 +766,10 @@ device says before a run; a case under fixed conditions reads none of it.
   another's view. The cases `fw_let_go_shown`, `fw_let_go_fade`, `fw_let_go_out`,
   `fw_let_go_held` and `fw_let_go_next`, each to be asked for alone; built against
   7.0, `fw_let_go_out` ends the process on iOS 9.
+- `cases/fw_mask_subview.m`, `fw.mask.*`: a view that is another's mask and is
+  made its subview, or another's, in either order and by three sends: what is the
+  mask and what the subview afterwards (docs/bridge.md, "A name the framework took
+  since"). UIKit raises for it since iOS 26.
 - `cases/fw_window_end.m` (device), `fw.window.end.*`: what goes, and when, with
   a window the app made, showed and lets go of, by what is in it and who else
   holds that (docs/uikit.md, "A window the app lets go of").
