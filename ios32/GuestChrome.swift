@@ -2284,7 +2284,10 @@ enum GuestTransition {
         for w in Ios32Runtime.guestWindows() where settlePlaces(w) {
             place(w, resizing: true)
         }
-        for w in Ios32Runtime.guestWindows() { Ios32Runtime.settleViewsLeftUpright(in: w) }
+        for w in Ios32Runtime.guestWindows() {
+            keepFurnitureToTheGlass(w)
+            Ios32Runtime.settleViewsLeftUpright(in: w)
+        }
         GuestHoldToLeave.watch(Ios32Runtime.guestWindows())
         undoEraTurns()
         adoptGuestRoots()
@@ -4829,6 +4832,17 @@ enum GuestTransition {
         ).turnBack
     }
 
+    /// The quarter turn of what a window kept, 1 clockwise and -1 the other way:
+    /// its artwork's as the app was launched, and from the first turn with the
+    /// device that of the landscape the app was turned to. See
+    /// keepFurnitureToTheGlass.
+    private static var furnitureTurn: Int {
+        guard Ios32Runtime.guestWasTurned(),
+              let now = Landscape(interface: Ios32Runtime.guestInterfaceOrientation())
+        else { return artworkTurn > 0 ? 1 : -1 }
+        return now.turnBack > 0 ? 1 : -1
+    }
+
     /// Where a picture of a guest's screen goes, for something that is not the
     /// guest's window.
     ///
@@ -5328,8 +5342,7 @@ enum GuestTransition {
             autoreleasepool {
                 for v in w.subviews where turnedFurniture.contains(v) {
                     turnedFurniture.remove(v)
-                    v.transform = .identity
-                    v.center = CGPoint(x: w.bounds.midX, y: w.bounds.midY)
+                    turnFurniture(v, to: 0, in: w)
                     NSLog("ios32: took the turn back from the %@ its window kept",
                           NSStringFromClass(type(of: v)))
                 }
@@ -5345,12 +5358,40 @@ enum GuestTransition {
             // The quarter turn `resting` puts on a whole window, for the same
             // reason: this is the turn a person made by holding the phone
             // sideways. In the direction the picture was drawn for, which is
-            // the launch image's: see artworkTurn.
-            v.transform = CGAffineTransform(rotationAngle: artworkTurn)
+            // the launch image's: see furnitureTurn.
+            let quarter = furnitureTurn
+            v.transform = Landscape.quarters(quarter)
             v.center = CGPoint(x: w.bounds.midX, y: w.bounds.midY)
+            Ios32Runtime.setTurnOfOurs(quarter, on: v)
             NSLog("ios32: turned the %@ its window kept, %@ inside %@",
                   NSStringFromClass(type(of: v)), NSCoder.string(for: was),
                   NSCoder.string(for: w.bounds.size))
+        }
+    }
+
+    /// What a window kept stays where it was on the glass, whichever way the app
+    /// is turned after that: the device turned a controller's view and left the
+    /// rest (fw.asked.gl and .any in tools/devprobe, on an iPhone 5). So its turn
+    /// here is that of the landscape the app is in now, and in the upright window
+    /// it has none. Left with the first one, a game that turns its own world by
+    /// the orientation its controller is asked about was upside down in the other
+    /// landscape, and on its side once it was upright again.
+    ///
+    /// What the guest gave such a view since -- a place, a size, a transform -- it
+    /// gave it in the upright window, and keeps: see ios32::aViewHasATurnOfOurs.
+    private static func keepFurnitureToTheGlass(_ w: UIWindow) {
+        guard !Ios32Runtime.guestTurnsItself() else { return }
+        let upright = w.bounds.height > w.bounds.width
+        let quarter = upright ? 0 : furnitureTurn
+        // A pool of its own, as above.
+        autoreleasepool {
+            for v in w.subviews where turnedFurniture.contains(v) {
+                guard Ios32Runtime.turnOfOurs(on: v) != quarter else { continue }
+                if upright { turnedFurniture.remove(v) }
+                turnFurniture(v, to: quarter, in: w)
+                NSLog("ios32: the %@ its window kept is %@, for orientation %ld", NSStringFromClass(type(of: v)),
+                      upright ? "upright again" : "turned half round", Ios32Runtime.guestInterfaceOrientation())
+            }
         }
     }
 
@@ -5422,6 +5463,17 @@ enum GuestTransition {
               nearly(v.bounds.size, CGSize(width: max(want.width, want.height), height: min(want.width, want.height)))
         else { return nil }
         return v
+    }
+
+    /// Gives a view its window kept the quarter turn `quarter`, or none, in place
+    /// of the one it has, about the middle of the window that lay across.
+    private static func turnFurniture(_ v: UIView, to quarter: Int, in w: UIWindow) {
+        let by = Landscape.quarters(quarter - Ios32Runtime.turnOfOurs(on: v)), now = w.bounds.size
+        let off = CGPoint(x: v.center.x - max(now.width, now.height) / 2,
+                          y: v.center.y - min(now.width, now.height) / 2).applying(by)
+        v.transform = v.transform.concatenating(by)
+        v.center = CGPoint(x: now.width / 2 + off.x, y: now.height / 2 + off.y)
+        Ios32Runtime.setTurnOfOurs(quarter, on: v)
     }
 
     /// The views that fill the shape a window is about to be turned to, with

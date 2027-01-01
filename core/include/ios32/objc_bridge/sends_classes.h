@@ -182,6 +182,8 @@
     void noteAnUprightViewInAnother(void* receiver, void* view);
     bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
     int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
+    // The same for a transform of the layer of a view this side has turned.
+    bool transformUnderATurnOfOurs(void* layer, float* words, int floats, bool given);
     void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
     // See the definition: the rotation callbacks UIKit stopped sending in
     // iOS 8, delivered once per controller. `came_again` for one that is being

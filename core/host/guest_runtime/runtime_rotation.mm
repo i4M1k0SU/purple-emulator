@@ -129,6 +129,13 @@
     ios32::aViewWasShapedForItsWindow();
 }
 
++ (void)setTurnOfOurs:(NSInteger)quarter on:(UIView*)view {
+    ios32::aViewHasATurnOfOurs((__bridge void*)view, (int)quarter);
+}
++ (NSInteger)turnOfOursOn:(UIView*)view {
+    return ios32::theTurnOfOursOn((__bridge void*)view);
+}
+
 + (void)resize:(UIView*)view to:(CGSize)size keepingWhatFits:(NS_NOESCAPE void (^)(void))resize {
     ios32::resizeKeepingWhatFits((__bridge void*)view, size.width, size.height, [&] { resize(); });
 }

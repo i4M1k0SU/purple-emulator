@@ -17645,6 +17645,7 @@ struct ObjCBridge {
     bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
     int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
     void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
+    bool transformUnderATurnOfOurs(void* layer, float* words, int floats, bool given);
 };
 // A window needs an app under Catalyst, and only its shape is asked here.
 @interface PlainWindow : UIView
@@ -17880,6 +17881,153 @@ int main() {
     return 0;
 }
 """
+
+
+# After the same classes and helpers: a GL view the launcher turned a quarter in
+# the landscape window, and what the app says and asks of it after that.
+_TURN_OF_OURS_MAIN = r"""
+// The app gives the view, and its layer, a transform by the bridge.
+static void give(UIView* v, CGAffineTransform t) {
+    float w[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, (float)t.tx, (float)t.ty};
+    bridge.placeAViewLeftUpright(v, "setTransform:", w);
+    v.transform = CGAffineTransformMake(w[0], w[1], w[2], w[3], w[4], w[5]);
+}
+static bool giveTheLayer(UIView* v, CATransform3D t) {
+    float w[16];
+    const CGFloat* const in = &t.m11;
+    for (int i = 0; i < 16; ++i) w[i] = (float)in[i];
+    const bool was = bridge.transformUnderATurnOfOurs(v.layer, w, 16, true);
+    CATransform3D out;
+    for (int i = 0; i < 16; ++i) (&out.m11)[i] = w[i];
+    v.layer.transform = out;
+    return was;
+}
+static void place(UIView* v, const char* sel, float x, float y, float w, float h) {
+    float f[6] = {x, y, w, h};
+    bridge.placeAViewLeftUpright(v, sel, f);
+    if (sel[3] == 'C') v.center = CGPointMake(f[0], f[1]);
+    else v.frame = CGRectMake(f[0], f[1], f[2], f[3]);
+}
+static void its(const char* what, UIView* v) {
+    float f[6] = {0}, c[6] = {0}, t[6] = {0}, l[16] = {0}, a[6] = {0};
+    const int n = bridge.placeOfAViewLeftUpright(v, "frame", f) + bridge.placeOfAViewLeftUpright(v, "center", c) +
+                  bridge.placeOfAViewLeftUpright(v, "transform", t);
+    const CATransform3D whole = v.layer.transform;
+    for (int i = 0; i < 16; ++i) l[i] = (float)(&whole.m11)[i];
+    const CGAffineTransform now = v.layer.affineTransform;
+    const CGFloat six[6] = {now.a, now.b, now.c, now.d, now.tx, now.ty};
+    for (int i = 0; i < 6; ++i) a[i] = (float)six[i];
+    bridge.transformUnderATurnOfOurs(v.layer, l, 16, false);
+    bridge.transformUnderATurnOfOurs(v.layer, a, 6, false);
+    printf("%s: %d, %.0f,%.0f %.0fx%.0f, %.0f,%.0f, %g %g %g %g %g %g, %g %g %g %g %g %g, %g %g %g %g %g %g\n", what, n,
+           f[0], f[1], f[2], f[3], c[0], c[1], t[0], t[1], t[2], t[3], t[4], t[5], l[0], l[1], l[4], l[5], l[12], l[13],
+           a[0], a[1], a[2], a[3], a[4], a[5]);
+}
+static UIView* turned(UIView* holder, int quarter) {
+    UIView* v = [[MetalView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    [holder addSubview:v];
+    v.transform = CGAffineTransformMake(0, quarter, -quarter, 0, 0, 0);
+    v.center = CGPointMake(240, 160);
+    aViewHasATurnOfOurs(v, quarter);
+    return v;
+}
+int main() {
+    @autoreleasepool {
+        window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 480, 320)];
+        UIView* plain = [[MetalView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        printf("a view with none: %d\n", giveTheLayer(plain, CATransform3DIdentity));
+        for (int quarter = -1; quarter <= 1; quarter += 2) {
+            const std::string of = quarter < 0 ? "right" : "left";
+            UIView* v = turned(window, quarter);
+            say((of + ", as it was turned").c_str(), v);
+            its((of + ", what it answers").c_str(), v);
+            printf("%s, its layer: %d\n", of.c_str(), giveTheLayer(v, CATransform3DIdentity));
+            say((of + ", the layer's transform taken off").c_str(), v);
+            give(v, CGAffineTransformIdentity);
+            say((of + ", the view's").c_str(), v);
+            giveTheLayer(v, CATransform3DConcat(CATransform3DMakeScale(2, 3, 1), CATransform3DMakeTranslation(10, 20, 0)));
+            say((of + ", the layer made larger and moved").c_str(), v);
+            its((of + ", and what it answers then").c_str(), v);
+            give(v, CGAffineTransformIdentity);
+            place(v, "setFrame:", 0, 40, 320, 400);
+            say((of + ", with a frame").c_str(), v);
+            place(v, "setCenter:", 160, 200, 0, 0);
+            say((of + ", with a middle").c_str(), v);
+            place(v, "setFrame:", 0, 0, 480, 320);
+            say((of + ", with the window's bounds").c_str(), v);
+        }
+        UIView* holder = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 480, 320)];
+        [window addSubview:holder];
+        UIView* v = turned(holder, -1);
+        give(v, CGAffineTransformIdentity);
+        say("in a holder", v);
+        float f[6] = {0, 0, 320, 480};
+        printf("in a holder, its frame: %d\n", bridge.placeAViewLeftUpright(v, "setFrame:", f));
+        say("in a holder, after that", v);
+        [v removeFromSuperview];
+        give(v, CGAffineTransformIdentity);
+        [holder addSubview:v];
+        say("taken out and put back", v);
+        printf("the turn on it: %d\n", theTurnOfOursOn(v));
+        aViewHasATurnOfOurs(v, 0);
+        give(v, CGAffineTransformIdentity);
+        say("once it is taken off", v);
+        printf("the mark for its frame: %d\n", [[v.layer valueForKey:@"ios32TurnedByLauncher"] boolValue]);
+        its("one with none answers", v);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_turn_of_ours_is_kept_under_the_apps_transform() -> None:
+    """A view this side turned keeps the turn when the app gives it, or its layer, a transform.
+
+    A game sets its GL layer's transform to the identity at every layout. The
+    layer had that one on a device, where nothing turned it; here the launcher had
+    turned the view a quarter in the landscape window, since the device left it where
+    it was on the glass, and the picture lay on its side with a third of the window
+    bare. Run, on Mac Catalyst's UIKit, with the part of the bridge whole.
+    """
+    print("\na turn of ours is kept under the app's transform")
+    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    source = _LEFT_UPRIGHT_DRIVER.replace("CUT", part)
+    error, answers = _catalyst_run(source[:source.index("int main() {")] + _TURN_OF_OURS_MAIN, "turnofours")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    whole = {"right": "320x480 from 0,320 to 480,0", "left": "320x480 from 480,0 to 0,320"}
+    for of, large in (("right", "320x480 from -460,470 to 980,-170"), ("left", "320x480 from 940,-150 to -500,490")):
+        check(f"for the landscape {of}: the identity given to the layer, or to the view, leaves the turn",
+              [said.get(f"{of}, {k}") for k in ("as it was turned", "its layer", "the layer's transform taken off",
+                                                "the view's")], [whole[of], "1", whole[of], whole[of]])
+        check("...another transform is made under it", said.get(f"{of}, the layer made larger and moved"), large)
+        check("...and the app is answered its own, with the place the view had in the upright window",
+              [said.get(f"{of}, {k}") for k in ("what it answers", "and what it answers then")],
+              ["12, 0,0 320x480, 160,240" + 3 * ", 1 0 0 1 0 0",
+               "12, -150,-460 640x1440, 160,240" + 3 * ", 2 0 0 3 10 20"])
+        check("...where its frame and its middle are taken to be too, and the window's bounds are the whole of it",
+              [said.get(f"{of}, {k}") for k in ("with a frame", "with a middle", "with the window's bounds")],
+              [{"right": "320x400 from 40,320 to 440,0", "left": "320x400 from 440,0 to 40,320"}[of],
+               {"right": "320x400 from 0,320 to 400,0", "left": "320x400 from 480,0 to 80,320"}[of], whole[of]])
+    check("in a view that fills the window, and out of one, a transform is taken so and a frame is as it was",
+          [said.get(k) for k in ("in a holder", "in a holder, its frame", "in a holder, after that",
+                                 "taken out and put back", "the turn on it")],
+          [whole["right"], "0", whole["right"], whole["right"], "-1"])
+    check("a view with no such turn, and one it was taken off, has what the app gives it",
+          [said.get(k) for k in ("a view with none", "once it is taken off", "the mark for its frame",
+                                 "one with none answers")],
+          ["0", "320x480 from 80,-80 to 400,400", "0", "0, 0,0 0x0, 0,0, 0 0 0 0 0 0" + 2 * ", 1 0 0 1 0 0"])
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge asks as the app gives a layer its transform and as it asks for it",
+          ("if (transformUnderATurnOfOurs((void*)receiver, words, floats, true)) {" in bridge,
+           "if (transformUnderATurnOfOurs((void*)receiver, words, floats, false) && buf" in bridge,
+           '"affineTransform",' in bridge, '"setAffineTransform:",' in bridge), (True,) * 4)
+    check("...and once for a class of the app's that has the method itself, as it asks UIKit's",
+          'classDescendsFrom(receiverNativeClass(), objc_getClass("UIView")) &&\n'
+          '            (super || !guestImplements((void*)receiver, sel_name))) {\n            const int stacked' in bridge, True)
+    check("the renderer's own turn of a GL view is one of them",
+          "ios32::aViewHasATurnOfOurs(v, left ? 1 : -1);" in read_source("core/src/metal_gl.mm"), True)
 
 
 @tier("mac")

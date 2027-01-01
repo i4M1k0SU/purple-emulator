@@ -1566,8 +1566,8 @@ def check_landscape_only_apps() -> None:
           "turnWhatTheWindowKept(w, resizingTo: want)" in src
           and "private static func turnWhatTheWindowKept(_ w: UIWindow, "
               "resizingTo want: CGSize)" in src
-          and "v.transform = CGAffineTransform(rotationAngle: artworkTurn)"
-          in src, True)
+          and _in_order(src, "let quarter = furnitureTurn", "v.transform = Landscape.quarters(quarter)",
+                        "Ios32Runtime.setTurnOfOurs(quarter, on: v)"), True)
     # Which is asked before the resize and acted on after it. Setting the
     # window's frame runs every subview's autoresizing mask, so "it filled the
     # window" is a question that has to be asked first or all of them say yes.
@@ -1982,7 +1982,7 @@ def check_a_picture_is_turned_for_the_landscape_it_was_drawn_for() -> None:
     art = chrome[chrome.index("    static var artworkTurn: CGFloat {"):]
     art = art[:art.index("\n    }\n")]
     check("...as is a picture a window kept, with the guest's own word that turned the host first",
-          ("v.transform = CGAffineTransform(rotationAngle: artworkTurn)" in chrome,
+          ("let quarter = furnitureTurn" in chrome and "else { return artworkTurn > 0 ? 1 : -1 }" in chrome,
            "launch: Ios32Runtime.launchOrientation(for: app)," in art,
            "stated: Ios32Runtime.guestStatedOrientation().rawValue," in art,
            "told: Ios32Runtime.guestInterfaceOrientation()" in art),
@@ -2103,8 +2103,8 @@ def check_a_turn_on_furniture_is_taken_back() -> None:
           (True, True))
     check("...and loses its turn when the app turns itself after all",
           ("if Ios32Runtime.guestTurnsItself() {" in body,
-           "v.transform = .identity" in body,
-           body.index("v.transform = .identity") < body.index("for v in kept {")),
+           "turnFurniture(v, to: 0, in: w)" in body,
+           0 < body.find("turnFurniture(v, to: 0, in: w)") < body.index("for v in kept {")),
           (True, True, True))
     # A window the guest raises is placed inside its own send, and a weak
     # table reads back what it finds as a retain and an autorelease, into the
@@ -6900,6 +6900,113 @@ def check_only_a_window_laid_across_turns_what_it_kept() -> None:
           '["the later"]')
 
 
+_KEPT_TO_THE_GLASS_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_what_a_window_kept_stays_where_it_was_on_the_glass: the turn of what a window
+// kept, cut from ios32/GuestChrome.swift, on Mac Catalyst's UIKit. A window is a plain view.
+import UIKit
+
+typealias UIWindow = UIView
+enum Ios32Runtime {
+    nonisolated(unsafe) static var turnsItself = false, turned = true, orientation = 3
+    static func guestTurnsItself() -> Bool { turnsItself }
+    static func guestWasTurned() -> Bool { turned }
+    static func guestInterfaceOrientation() -> Int { orientation }
+    /// As the bridge keeps it, with the view's layer.
+    @MainActor static func turnOfOurs(on v: UIView) -> Int { v.layer.value(forKey: "turn") as? Int ?? 0 }
+    @MainActor static func setTurnOfOurs(_ quarter: Int, on v: UIView) { v.layer.setValue(quarter, forKey: "turn") }
+}
+@MainActor enum GuestTransition {
+    private static let turnedFurniture = NSHashTable<UIView>.weakObjects()
+    /// As of a game launched for LandscapeRight.
+    static var artworkTurn: CGFloat { -.pi / 2 }
+//@@CUT@@
+    /// As turnWhatTheWindowKept turns it.
+    static func turn(_ v: UIView) {
+        turnedFurniture.add(v)
+        v.transform = Landscape.quarters(furnitureTurn)
+        v.center = CGPoint(x: v.superview!.bounds.midX, y: v.superview!.bounds.midY)
+        Ios32Runtime.setTurnOfOurs(furnitureTurn, on: v)
+    }
+    static func keep(_ w: UIWindow) { keepFurnitureToTheGlass(w) }
+}
+
+@MainActor func run() {
+    let w = UIView(), kept = UIView(), other = UIView()
+    kept.bounds = CGRect(x: 0, y: 0, width: 320, height: 568)
+    other.bounds = kept.bounds
+    other.transform = CGAffineTransform(rotationAngle: .pi / 2)
+    w.addSubview(kept)
+    w.addSubview(other)
+    /// The window across or upright, the guest told `orientation`, and how the one it kept lies.
+    func asked(_ what: String, _ orientation: Int, across: Bool = true, first: Bool = false) {
+        Ios32Runtime.orientation = orientation
+        w.bounds = CGRect(x: 0, y: 0, width: across ? 568 : 320, height: across ? 320 : 568)
+        if first { GuestTransition.turn(kept) }
+        GuestTransition.keep(w)
+        let t = kept.transform, c = kept.center
+        print("\(what) | \(Int(t.a.rounded())) \(Int(t.b.rounded())) at \(Int(c.x)),\(Int(c.y))")
+    }
+    Ios32Runtime.turned = false
+    asked("at the launch", 4, first: true)
+    Ios32Runtime.turned = true
+    asked("turned to 4", 4)
+    asked("over to 3", 3)
+    asked("back to 4", 4)
+    asked("upright", 1, across: false)
+    asked("across again, and not turned", 4)
+    asked("across again", 4, first: true)
+    Ios32Runtime.turnsItself = true
+    asked("one that turns its own world", 3)
+    Ios32Runtime.turnsItself = false
+    // As the bridge makes it of a scale and a place 20 points below the
+    // middle, which the guest gives it in the upright window.
+    kept.transform = CGAffineTransform(scaleX: 2, y: 3).concatenating(Landscape.quarters(1))
+    kept.center.x -= 20
+    asked("with a transform of the guest's", 3)
+    asked("...and upright", 1, across: false)
+    print("as it was | \(kept.transform == CGAffineTransform(scaleX: 2, y: 3))")
+    print("another view of the window | \(Landscape(uikitsTurn: other.transform)?.rawValue ?? 0)")
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_what_a_window_kept_stays_where_it_was_on_the_glass() -> None:
+    """A view straight in the window beside the controller's has the turn of the landscape the app is in.
+
+    Before iOS 8 the device turned a controller's view and left the rest of the
+    window where it was on the glass. Here the window lies across and the rest has a
+    quarter turn of its own, which it was given once: a game that puts its GL view
+    beside its controller's and turns its own world was upside down in the other
+    landscape, and on its side as it was upright again. Run, on Mac Catalyst's
+    UIKit, against an iPhone 5's answers (fw.asked.gl and .any in tools/devprobe).
+    """
+    print("\nwhat a window kept stays where it was on the glass")
+    chrome = read_source("ios32/GuestChrome.swift")
+    cut = "\n".join(_swift_member(chrome, "    private static " + name) for name in (
+        "var furnitureTurn: Int {", "func keepFurnitureToTheGlass(_ w: UIWindow) {",
+        "func turnFurniture(_ v: UIView, to quarter: Int, in w: UIWindow) {"))
+    error, said = _run_swift_on_catalyst(
+        read_source("ios32/Landscape.swift") + _KEPT_TO_THE_GLASS_SWIFT.replace("//@@CUT@@", cut))
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    right, left = "0 -1 at 284,160", "0 1 at 284,160"
+    check("as the app is launched it has its artwork's turn", said.get("at the launch"), right)
+    check("...and after that the one of the landscape it is turned to, each time",
+          [said.get(k) for k in ("turned to 4", "over to 3", "back to 4", "across again")], [left, right, left, left])
+    check("...and none in the upright window, where it is no more one of them",
+          [said.get(k) for k in ("upright", "across again, and not turned")],
+          ["1 0 at 160,284"] * 2)
+    check("...in an app that turns its own world it is left to be", said.get("one that turns its own world"), left)
+    check("...and a transform and a place of the app's go with it, and are all it has once it is upright",
+          [said.get(k) for k in ("with a transform of the guest's", "...and upright", "as it was")],
+          ["0 -2 at 304,160", "2 0 at 160,304", "true"])
+    check("...and so is a view the window did not keep", said.get("another view of the window"), "3")
+    settle = _swift_member(chrome, "    static func settleGuestWindows(")
+    check("asked as the windows settle, once they have their places",
+          _in_order(settle, "place(", "keepFurnitureToTheGlass(w)", "Ios32Runtime.settleViewsLeftUpright(in: w)"), True)
+
+
 @tier("anywhere")
 def check_a_placed_guest_window_is_kept_out_of_the_scenes_resize() -> None:
     """A guest window is measured again by UIKit at every place it is put.
@@ -7444,6 +7551,9 @@ func say(_ line: String) {
     static func orientations(for app: AnyObject?) -> UIInterfaceOrientationMask { .landscapeRight }
     static func launchOrientation(for app: AnyObject?) -> Int { 3 }
     static func guestStatedOrientation() -> UIInterfaceOrientationMask { [] }
+    static func guestWasTurned() -> Bool { false }
+    static func turnOfOurs(on v: UIView) -> Int { 0 }
+    static func setTurnOfOurs(_ quarter: Int, on v: UIView) {}
 }
 
 //@@SCENE@@
@@ -7711,6 +7821,9 @@ func say(_ line: String) {
     static func orientations(for app: AnyObject?) -> UIInterfaceOrientationMask { .landscapeLeft }
     static func launchOrientation(for app: AnyObject?) -> Int { 4 }
     static func guestStatedOrientation() -> UIInterfaceOrientationMask { [] }
+    static func guestWasTurned() -> Bool { false }
+    static func turnOfOurs(on v: UIView) -> Int { 0 }
+    static func setTurnOfOurs(_ quarter: Int, on v: UIView) {}
 }
 
 //@@SCENE@@
@@ -7941,6 +8054,9 @@ func say(_ line: String) {
     static func orientations(for app: AnyObject?) -> UIInterfaceOrientationMask { .landscapeRight }
     static func launchOrientation(for app: AnyObject?) -> Int { 3 }
     static func guestStatedOrientation() -> UIInterfaceOrientationMask { [] }
+    static func guestWasTurned() -> Bool { false }
+    static func turnOfOurs(on v: UIView) -> Int { 0 }
+    static func setTurnOfOurs(_ quarter: Int, on v: UIView) {}
 }
 
 //@@SCENE@@

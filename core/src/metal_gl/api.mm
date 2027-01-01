@@ -1042,6 +1042,7 @@ static bool giveAViewItsShapeBack(CAMetalLayer* layer) {
     // A turn of this side's, which the device never made: the guest's
     // -frame is answered as the view was before it. See the bridge.
     [layer setValue:@YES forKey:@"ios32TurnedByLauncher"];
+    ios32::aViewHasATurnOfOurs(v, left ? 1 : -1);
     S().restorage_owed.store(true);
     NSLog(@"ios32: metal: %s draws portrait into the surface turned to its "
           @"window; given its %.0fx%.0f back, a quarter turn round",

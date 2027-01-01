@@ -1967,6 +1967,10 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
     return ios32::hostInterfaceOrientation();
 }
 
++ (BOOL)guestWasTurned {
+    return ios32::turnsOfTheGuestSoFar() != 0;
+}
+
 + (BOOL)guestSaysUprightOverItsLandscape {
     return g_session && g_declared_mask == UIInterfaceOrientationMaskPortrait &&
            ios32::hostInterfaceOrientation() == UIInterfaceOrientationPortrait &&

@@ -65,6 +65,17 @@ enum Landscape: Int {
     /// which brings the left edge there.
     var turnBack: CGFloat { -uikitsTurn }
 
+    /// So many quarter turns clockwise, written out: one and the one back leave
+    /// the identity, which a turn made from an angle does not.
+    static func quarters(_ n: Int) -> CGAffineTransform {
+        switch ((n % 4) + 4) % 4 {
+        case 1: return CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)
+        case 2: return CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)
+        case 3: return CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)
+        default: return .identity
+        }
+    }
+
     /// The landscape whose turn UIKit of the era gave a root view, where `t`
     /// is that turn: a quarter turn and nothing else -- no scale, no shear --
     /// to a thousandth, as a float's pi/2 leaves it. A quarter clockwise

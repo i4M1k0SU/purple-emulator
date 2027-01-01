@@ -3340,6 +3340,27 @@ turned for the guest's own word that turned the host where there is one,
 then for the plist's landscape, then for the landscape the guest is told
 (`GuestTransition.artworkTurn`).
 
+That is as the app is launched. The device turned a controller's view and left the rest
+of the window where it was on the glass (`fw.asked.gl` and `.any`,
+`tools/devprobe/cases/fw_asked_last.m`, on an iPhone 5), so once the app has been turned
+with the device the turn of what its window kept is that of the landscape it is in now,
+and in the upright window it has none (`GuestTransition.keepFurnitureToTheGlass`). It kept
+the first one: a game with its GL view straight in the window, which turns its own world
+by what its controller is told, was upside down in the other landscape and lay on its side
+once it was upright again. The log says "the ... its window kept is turned half round" or
+"upright again".
+
+That turn is this side's, and the app knows nothing of it. What it gives the view, or the
+view's layer, after that is meant for the upright window, where the view stood level: its
+`-setTransform:` has the turn made after it, its `-setFrame:` and `-setCenter:` are taken to
+the landscape window, and the view and the layer answer what the app gave them
+(`aViewHasATurnOfOurs` and `transformUnderATurnOfOurs` in `left_upright.mm`). A game that
+sets its GL layer's transform to the identity each time the view is laid out had taken the
+turn off with it: the view was then the upright shape in the landscape window, was given
+that window's shape, and its picture lay on its side with a third of the window bare. The
+turn the renderer gives a GL view with its old shape (`giveAViewItsShapeBack`) is such a one
+too, but for the frame in a view of the app's own, which is answered as before.
+
 **A guest's window.** Turned for the landscape the guest is told it is in --
 its own `-setStatusBarOrientation:`, then its plist's -- where that is a
 landscape, and otherwise for the one the host is turned for
