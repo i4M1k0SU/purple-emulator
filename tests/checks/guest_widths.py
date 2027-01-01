@@ -400,6 +400,7 @@ void *objc_getProtocol(const char *);
 Description protocol_getMethodDescription(void *, SEL, BOOL, BOOL);
 const char *property_getAttributes(void *);
 IMP method_getImplementation(Method);
+IMP class_getMethodImplementation(Class, SEL);
 IMP method_setImplementation(Method, IMP);
 void method_exchangeImplementations(Method, Method);
 const char *method_getTypeEncoding(Method);
@@ -437,8 +438,10 @@ Description *method_getDescription(Method);
 @end
 @interface CALayer : NSObject
 @property float cornerRadius;
-@property double duration;
+@property double duration, timeOffset;
 @property CGPoint anchorPoint;
+@end
+@interface CAShapeLayer : CALayer
 @end
 @interface NSProgress : NSObject
 @property long long totalUnitCount;
@@ -589,6 +592,125 @@ int invoked(void) {
     invoked_point((CGPoint){5, 6});
     return 0;
 }
+// A method CAShapeLayer takes from CALayer, asked for by CAShapeLayer and changed.
+static void (*above)(id, SEL, float);
+static int sets;
+static void twice(id self, SEL _cmd, float v) {
+    if (++sets < 50) above(self, _cmd, v * 2);
+}
+static void thrice(id self, SEL _cmd, float v) {
+    if (++sets < 50) above(self, _cmd, v * 3);
+}
+@interface CAShapeLayer (Fourfold)
+- (void)fourfold:(float)v;
+@end
+@implementation CAShapeLayer (Fourfold)
+- (void)fourfold:(float)v {
+    if (++sets < 50) [self fourfold:v * 4];
+}
+@end
+@interface MineBelow : CAShapeLayer
+@end
+@implementation MineBelow
+@end
+static void both(const char *when) {
+    CALayer *const layers[] = {[[CAShapeLayer alloc] init], [[CALayer alloc] init]};
+    const float one = 1.5f;
+    for (int i = 0; i < 2; i++)
+        framework([layers[i] methodSignatureForSelector:@selector(setCornerRadius:)], layers[i], @selector(setCornerRadius:),
+                  (void *)&one, 0);
+    ADD("%s: %g, above %g, %d", when, (double)layers[0].cornerRadius, (double)layers[1].cornerRadius, sets);
+    sets = 0;
+    say();
+}
+int inherited(void) {
+    const Class shape = [CAShapeLayer class];
+    const Method m = class_getInstanceMethod(shape, @selector(setCornerRadius:));
+    above = (void *)method_setImplementation(m, (IMP)twice);
+    both("set");
+    ADD("was mine %d, ", method_setImplementation(m, (IMP)thrice) == (IMP)twice);
+    ADD("is %d", method_getImplementation(m) == (IMP)thrice);
+    say();
+    both("set again");
+    method_setImplementation(m, (IMP)above);
+    both("set back");
+    const Method mine = class_getInstanceMethod(shape, @selector(fourfold:));
+    method_exchangeImplementations(m, mine);
+    both("exchanged");
+    method_exchangeImplementations(m, mine);
+    both("exchanged back");
+    return 0;
+}
+// A framework's method exchanged with one of a class that has nothing to do with it, and the framework's body taken from
+// there and added to the framework's class.
+@interface Keeper : NSObject
+- (void)keptRadius:(float)v;
+- (void)keptDuration:(double)v;
+- (void)keptOffset:(double)v;
+@end
+@interface SecondKeeper : NSObject
+- (void)keptOffsetAgain:(double)v;
+@end
+@implementation SecondKeeper
+- (void)keptOffsetAgain:(double)v { [self keptOffsetAgain:v * 7]; }
+@end
+@implementation Keeper
+- (void)keptOffset:(double)v { [self keptOffset:v * 5]; }
+- (void)keptRadius:(float)v { [self keptRadius:v * 2]; }
+- (void)keptDuration:(double)v { [self keptDuration:v * 3]; }
+@end
+static void add(Class keeper, SEL mine, int of_the_class) {
+    const Method kept = class_getInstanceMethod(keeper, mine);
+    class_addMethod([CALayer class], mine,
+                    of_the_class ? class_getMethodImplementation(keeper, mine) : method_getImplementation(kept),
+                    method_getTypeEncoding(kept));
+}
+static int keptElsewhere(int of_the_class) {
+    const Class layers = [CALayer class], keeper = [Keeper class], second = [SecondKeeper class];
+    method_exchangeImplementations(class_getInstanceMethod(layers, @selector(setCornerRadius:)),
+                                   class_getInstanceMethod(keeper, @selector(keptRadius:)));
+    add(keeper, @selector(keptRadius:), of_the_class);
+    // The other way about, and one that is moved on.
+    method_exchangeImplementations(class_getInstanceMethod(keeper, @selector(keptDuration:)),
+                                   class_getInstanceMethod(layers, @selector(setDuration:)));
+    add(keeper, @selector(keptDuration:), of_the_class);
+    method_exchangeImplementations(class_getInstanceMethod(layers, @selector(setTimeOffset:)),
+                                   class_getInstanceMethod(keeper, @selector(keptOffset:)));
+    method_exchangeImplementations(class_getInstanceMethod(keeper, @selector(keptOffset:)),
+                                   class_getInstanceMethod(second, @selector(keptOffsetAgain:)));
+    add(keeper, @selector(keptOffset:), of_the_class);
+    add(second, @selector(keptOffsetAgain:), of_the_class);
+    CALayer *const layer = [[CAShapeLayer alloc] init];
+    const float one = 1.5f;
+    const double two = 2.5;
+    framework([layer methodSignatureForSelector:@selector(setCornerRadius:)], layer, @selector(setCornerRadius:),
+              (void *)&one, 0);
+    framework([layer methodSignatureForSelector:@selector(setDuration:)], layer, @selector(setDuration:), (void *)&two, 0);
+    ADD("by the framework %g %g", (double)layer.cornerRadius, layer.duration);
+    say();
+    layer.cornerRadius = 5;
+    layer.duration = 7;
+    layer.timeOffset = 1.5;
+    ADD("by the guest %g %g %g", (double)layer.cornerRadius, layer.duration, layer.timeOffset);
+    say();
+    return 0;
+}
+int elsewhere(void) { return keptElsewhere(0); }
+int elsewhereOfTheClass(void) { return keptElsewhere(1); }
+int ofMyOwn(void) {
+    above = (void *)method_setImplementation(class_getInstanceMethod([MineBelow class], @selector(setCornerRadius:)), (IMP)twice);
+    both("asked of a class of my own");
+    return 0;
+}
+int addedFirst(void) {
+    const Class shape = [CAShapeLayer class];
+    const Method m = class_getInstanceMethod(shape, @selector(setCornerRadius:));
+    ADD("added %d", class_addMethod(shape, @selector(setCornerRadius:), (IMP)twice, method_getTypeEncoding(m)));
+    above = (void *)method_getImplementation(m);
+    say();
+    both("added");
+    return 0;
+}
 static void sayTypes(Class cls, SEL sel, const char *property) {
     const Method m = class_getInstanceMethod(cls, sel);
     static char answer[64];
@@ -625,13 +747,50 @@ exports:
   - targets:     [ armv7-ios ]
     symbols:     [ __objc_empty_cache, __objc_empty_vtable, dyld_stub_binder, _objc_alloc, _objc_alloc_init, _objc_msgSend,
                    _objc_msgSend_stret, _objc_opt_class, _printf, _sprintf, _free, _class_getInstanceMethod, _class_addMethod,
-                   _class_replaceMethod, _class_getProperty, _property_getAttributes, _method_getImplementation,
+                   _class_replaceMethod, _class_getMethodImplementation, _class_getProperty, _property_getAttributes, _method_getImplementation,
                    _method_setImplementation, _method_exchangeImplementations, _method_getTypeEncoding,
                    _method_copyArgumentType, _method_getReturnType, _method_getDescription,
                    _objc_getProtocol, _protocol_getMethodDescription, _putchar, _bzero, _memset ]
-    objc-classes: [ NSObject, NSProxy, NSMethodSignature, NSInvocation, NSString, CALayer, NSProgress, NSOperationQueue ]
+    objc-classes: [ NSObject, NSProxy, NSMethodSignature, NSInvocation, NSString, CALayer, CAShapeLayer, NSProgress,
+                    NSOperationQueue ]
 ...
 """
+
+
+@tier("mac")
+def check_a_method_is_changed_on_the_class_it_was_asked_of() -> None:
+    """A framework class that has a method from one above it today has it changed alone.
+
+    On an iPhone 5 a navigation bar has a -drawRect: of its own (fw.own.*), which libraries of the time replaced; here it
+    takes UIView's, and the library's drawing went into every view there is."""
+    print("\na framework method the guest changes, on the class it asked")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _SWIZZLES, _SWIZZLES_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+
+        def run(name: str, *more: str) -> str:
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall",
+                                hex(at[name]), *more], capture_output=True, text=True, timeout=120)
+            return r.stderr + r.stdout
+
+        def says(name: str) -> list[str]:
+            return [line.strip() for line in re.findall(r"guest: say (.*)", run(name))]
+
+        check("set, set again and back, and exchanged there and back: the class above keeps its own", says("inherited"), [
+            "set: 3, above 1.5, 1", "was mine 1, is 1", "set again: 4.5, above 1.5, 1", "set back: 1.5, above 1.5, 0",
+            "exchanged: 6, above 1.5, 1", "exchanged back: 1.5, above 1.5, 0"])
+        check("asked of a class of the guest's, it is the framework class's it takes it from", says("ofMyOwn"),
+              ["asked of a class of my own: 3, above 3, 2"])
+        check("and one the guest added there itself does not stand for the one it had asked for", says("addedFirst"),
+              ["added 1", "added: 3, above 1.5, 1"])
+        for way, asked in (("elsewhere", "its Method"), ("elsewhereOfTheClass", "that class")):
+            check(f"a body an exchange put on a class that has nothing to do with it, asked of {asked} and sent to a layer",
+                  says(way), ["by the framework 3 7.5", "by the guest 10 21 52.5"])
+        for way in ("inherited", "ofMyOwn", "addedFirst", "elsewhere", "elsewhereOfTheClass"):
+            log = run(way, "--methods-back", "CALayer,CAShapeLayer")
+            check(f"{way}: the session's end leaves no body of the guest's in either class",
+                  re.findall(r"methods elsewhere after the (\w+)\s+(.*)", log)[1:], [("session", "none")])
 
 
 @tier("mac")

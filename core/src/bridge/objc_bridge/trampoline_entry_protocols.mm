@@ -1481,8 +1481,11 @@ uint32_t ObjCBridge::displacedImplementation(void* target_v, const void* sel_v,
             return 0;
         }
         known = g_hook_aliases.emplace(key, made).first;
-        noteAliasStandsFor(made, sel);
+        // For the framework's own name of the body, which its lists of argument widths go by.
+        const auto was = body_before_.find((const void*)prior);
+        noteAliasStandsFor(made, was == body_before_.end() ? (const void*)sel : was->second.sel);
     }
+    aliasWhereTheBodyWas((const void*)prior, (const void*)target, known->second.c_str());
     // One trap per alias, named after it, rather than one per question. A
     // swizzling SDK asks method_getImplementation of the same framework method
     // again and again, and each answer used to be a trap of its own out of a

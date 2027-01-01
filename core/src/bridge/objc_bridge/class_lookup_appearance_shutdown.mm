@@ -511,6 +511,41 @@ void* ObjCBridge::methodHolder(const void* m) const {
     return nullptr;
 }
 
+// A Method is its class's, and the guest's are asked for by a class: class_getInstanceMethod finds
+// one higher up where the class has none of its own. A class of UIKit's that had one in the guest's
+// day can have none now. On an iPhone 5 a navigation bar, a toolbar and a tab bar each have a
+// -drawRect: and a -layoutSubviews (fw.own.*); today they take UIView's. What the guest put in place
+// of a bar's then went into UIView: every view drew through the guest's drawing method, the
+// launcher's own windows among them, and a layout method that called the original from the bar's
+// class found itself until the stack ran out.
+//
+// So before the guest changes such a method (`give`) the class it named is given one of its own, with
+// the body it takes from above, and that one is changed. The classes around it keep theirs, as on the
+// guest's phone. The Method the guest has in hand stands for the class's own from then on.
+const void* ObjCBridge::methodOfTheClassAsked(const void* m, bool give) {
+    const auto owner = method_owner_.find(m);
+    const Class asked = owner == method_owner_.end() ? nullptr : (Class)owner->second;
+    const Class holder = asked ? (Class)methodHolder(m) : nullptr;
+    if (!holder || asked == holder || isSynthesisedClass((const void*)asked)) return m;
+    const SEL sel = method_getName((Method)m);
+    const std::pair<const void*, const void*> key{(const void*)asked, (const void*)sel};
+    if (const auto given = methods_given_.find(key); given != methods_given_.end()) return given->second;
+    // One the guest has added there itself is not what it asked for.
+    if (!give || !class_addMethod(asked, sel, method_getImplementation((Method)m), method_getTypeEncoding((Method)m)))
+        return m;
+    const void* const own = (const void*)class_getInstanceMethod(asked, sel);
+    method_owner_[own] = (void*)asked;
+    methods_given_[key] = own;
+    static int said = 0;
+    if (said++ < 8) {
+        NSLog(@"ios32: %c[%s %s] is inherited from %s now; it is changed on %s alone, as it was when "
+              @"the class had its own",
+              class_isMetaClass(asked) ? '+' : '-', class_getName(asked), sel_getName(sel),
+              class_getName(holder), class_getName(asked));
+    }
+    return own;
+}
+
 // What a class answers a selector with before a category adds a method of
 // that name to it: the class's own or an ancestor's, and null when nothing up
 // the chain has one. An ancestor's that is this session's own trampoline -- a
