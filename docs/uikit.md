@@ -3219,8 +3219,18 @@ is placed like the smaller ones: another SDK of the time puts its full page in
 level, the long side across and its middle at the upright window's, and turns it
 as an animation ends (`fw.dialogue.whole`). One of that size whose middle is said
 to be the landscape window's own, read off its bounds, is in the middle of the
-upright one (`middleInTheUprightWindow`). A controller's view, and one GL is
-drawn in, are turned elsewhere.
+upright one (`middleInTheUprightWindow`). A view GL is drawn in is turned elsewhere, and
+so is a controller's.
+
+But for a controller's view that fills its window, straight in it or the root's, which
+the app turns by hand where it lies. In its day UIKit, or the app at its launch, had
+given the view that very turn in the upright window, and the same turn said again
+changed nothing. Here the view is level, the launch's turn taken off when the window was
+laid across, and was turned on its side: a game does it each time it puts its menus back
+over the picture it plays in. So the quarter turn of the landscape the app is told leaves
+such a view level (`keepAControllersViewLevel`), and the middle or the frame of the upright
+window, said of it after that, is the whole of this one. Any other turn, place or size is
+the app's as it gives it.
 
 The controller of such a page is told of no turn. An iPhone 5 asks a score
 library's navigation controller, whose view is in a plain one the library turned,

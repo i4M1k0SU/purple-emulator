@@ -1914,7 +1914,8 @@
                     memcpy(&words[2 + i], &word, 4);
                 }
                 if (stacked == 4) standUprightIfTurnedForIt(receiver, nullptr, words);
-                if (placeAViewLeftUpright(receiver, sel_name, words)) {
+                if (keepAControllersViewLevel(receiver, sel_name, words) ||
+                    placeAViewLeftUpright(receiver, sel_name, words)) {
                     memcpy(&cpu.r[2], words, 8);
                     for (int i = 0; i < stacked; ++i) {
                         uint32_t word;

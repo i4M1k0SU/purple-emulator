@@ -359,6 +359,80 @@ void ObjCBridge::standUprightIfTurnedForIt(void* receiver, void* into, const flo
 #endif
 }
 
+// And a controller's view that fills its window, the long side across, which the
+// guest gives the quarter turn of the landscape it is told: it turned the view to
+// fill the upright window of its day, and level is what that made of it. On a
+// device a turn it had already, by the guest's own word at the launch or by
+// UIKit's, changed nothing when it was said again. So `words`, what -setTransform:
+// is sent, become the identity, and the middle and the whole of the upright window,
+// said of the view after that, become the landscape one's. The view straight in the
+// window or its root controller's; not one GL is drawn in, which is turned
+// elsewhere. True where the words were changed.
+bool ObjCBridge::keepAControllersViewLevel(void* receiver, const char* sel, float* words) {
+#if TARGET_OS_IPHONE
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TURNED_FOR_UPRIGHT");
+        return v && *v == '0';
+    }();
+    if (off || !embedded_ || !screenFollowsOrientation() || !screenBoundsUpright() ||
+        ![NSThread isMainThread])
+        return false;
+    const bool turn = strcmp(sel, "setTransform:") == 0;
+    UIView* const v = (UIView*)receiver;
+    // Most sends end here: a transform that is no quarter turn, a view that is not one of these.
+    if (turn ? fabsf(words[1]) < 0.5f : !g_overlay_turns_undone || ![[v.layer valueForKey:kTurnUndone] boolValue])
+        return false;
+    const auto its = std::find_if(guest_windows_.begin(), guest_windows_.end(),
+                                  [v](void* one) { return [v isDescendantOfView:(UIView*)one]; });
+    if (its == guest_windows_.end()) return false;
+    UIWindow* const w = (UIWindow*)*its;
+    const CGSize has = v.bounds.size, in = w.bounds.size;
+    auto about = [](double x, double y) { return fabs(x - y) < 0.5; };
+    if (!turn) {
+        if (!(in.width > in.height)) return false;
+        const bool frame = strcmp(sel, "setFrame:") == 0;
+        if (!frame && about(has.width, in.width) && about(has.height, in.height) &&
+            about(words[0], in.height / 2) && about(words[1], in.width / 2)) {
+            std::swap(words[0], words[1]);
+            return true;
+        }
+        if (frame && about(words[0], 0) && about(words[1], 0) && about(words[2], in.height) &&
+            about(words[3], in.width)) {
+            std::swap(words[2], words[3]);
+            return true;
+        }
+        return false;
+    }
+    if (overlayTurnInItsWindow(words[0], words[1], words[2], words[3], has.width, has.height, in.width,
+                               in.height, false, (int)hostInterfaceOrientation()) != kOverlayTurnFills)
+        return false;
+    static IMP const next = class_getMethodImplementation([UIView class], @selector(nextResponder));
+    id const controller = ((id (*)(id, SEL))next)(v, @selector(nextResponder));
+    if (![controller isKindOfClass:UIViewController.class] ||
+        (v.superview != w && w.rootViewController != controller) ||
+        [[v.layer valueForKey:@"ios32TurnedByLauncher"] boolValue] ||
+        [[v.layer valueForKey:@"ios32EraTurned"] boolValue] ||
+        [[w.layer valueForKey:@"ios32UprightWindow"] boolValue] || drawsWithGL(v))
+        return false;
+    const float level[6] = {1, 0, 0, 1, 0, 0};
+    memcpy(words, level, sizeof level);
+    if (about(v.center.x, in.height / 2) && about(v.center.y, in.width / 2))
+        v.center = CGPointMake(in.width / 2, in.height / 2);
+    [v.layer setValue:@YES forKey:kTurnUndone];
+    ++g_overlay_turns_undone;
+    static int said = 0;
+    if (said++ < 4)
+        NSLog(@"ios32: the view of %s is turned a quarter by the guest in a window of %gx%g that it "
+              @"fills already: it stays level", object_getClassName(controller), in.width, in.height);
+    return true;
+#else
+    (void)receiver;
+    (void)sel;
+    (void)words;
+    return false;
+#endif
+}
+
 // Where such a view says it is: `sel` is -frame, -center or -transform and
 // `answer` what it answers, in the points of the upright window, as many floats
 // as are returned. Nought for any other view.

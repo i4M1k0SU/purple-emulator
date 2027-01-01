@@ -185,6 +185,7 @@
     // The same for a transform of the layer of a view this side has turned.
     bool transformUnderATurnOfOurs(void* layer, float* words, int floats, bool given);
     void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
+    bool keepAControllersViewLevel(void* receiver, const char* sel, float* words);
     // See the definition: the rotation callbacks UIKit stopped sending in
     // iOS 8, delivered once per controller. `came_again` for one that is being
     // presented, whose view is turned each time it is, heard or not.
