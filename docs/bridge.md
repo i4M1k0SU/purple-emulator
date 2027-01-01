@@ -32,6 +32,16 @@ pointer-width difference. Guest classes become real native classes via
 superclass's and the guest's `_OBJC_IVAR_$_*` offset globals rewritten with
 whatever the native runtime decided. Non-fragile ivars are what make that legal.
 
+A Swift class is the other way about: its instance is a block of the guest's with
+the guest's metadata in its first word and a stand-in on this side
+(`swiftProxyFor`), and its ivars stay where the image put them. That is where a
+library's class above it has its own, when its header does not say so. The
+guest's runtime moved a class past what its superclass turned out to hold, and so
+is a Swift class here past the last ivar of the guest's Objective-C classes above
+it, as they lie on this side (`ivarsAboveSwiftClass`,
+`check_a_swift_class_begins_where_the_ivars_above_it_end`). One whose instances
+Swift counts itself is left alone: its code has its offsets as constants.
+
 Guest methods become real IMPs through `ffi_closure`, so a framework calling a
 guest method looks like ordinary Objective-C dispatch from its side. Instances
 of guest classes are allocated inside the guest window by a `+allocWithZone:`

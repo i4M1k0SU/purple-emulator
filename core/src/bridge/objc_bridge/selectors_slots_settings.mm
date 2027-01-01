@@ -77,15 +77,17 @@ uint8_t* ObjCBridge::guestIvarBytes(void* target, const void* ivar, uint32_t siz
     if (size != 4 && strtoul(type + 1, nullptr, 10) < size) return nullptr;
     uint8_t* at = static_cast<uint8_t*>(target) + ivar_getOffset((Ivar)ivar);
     // A stand-in's own ivars are never written: the guest's block is the
-    // object, laid out its way. See guestLayoutIsFixed.
-    if (const uint32_t guest_at = fixedIvarOffset(ivar); guest_at != UINT32_MAX) {
-        if (const uint32_t block = swiftObjectOf(target)) {
-            const uint64_t word = static_cast<uint64_t>(block) + guest_at;
-            if (word + size > UINT32_MAX || !memory_.isMapped(static_cast<uint32_t>(word)) ||
-                memory_.regionEnd(static_cast<uint32_t>(word)) < word + size)
-                return nullptr;
-            return memory_.host(static_cast<uint32_t>(word));
-        }
+    // object, laid out its way (see guestLayoutIsFixed), and by this side's
+    // offsets where a Swift class is below an Objective-C one of the guest's.
+    if (const uint32_t block = swiftObjectOf(target)) {
+        const uint32_t guest_at = fixedIvarOffset(ivar);
+        const uint64_t word =
+            static_cast<uint64_t>(block) +
+            (guest_at != UINT32_MAX ? guest_at : static_cast<uint32_t>(ivar_getOffset((Ivar)ivar)));
+        if (word + size > UINT32_MAX || !memory_.isMapped(static_cast<uint32_t>(word)) ||
+            memory_.regionEnd(static_cast<uint32_t>(word)) < word + size)
+            return nullptr;
+        return memory_.host(static_cast<uint32_t>(word));
     }
     if (at < memory_.base() || at + size > memory_.base() + GuestMemory::kAddressSpace)
         return nullptr;

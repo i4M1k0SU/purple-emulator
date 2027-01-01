@@ -673,9 +673,14 @@ public:
     // in place. See guestAllocWithZone.
     bool guestIvarsAtFixedOffsets();
     bool guestLayoutIsFixed(const void* cls);
+    // Where in the guest's block of a Swift class's instance the ivars of the
+    // guest's Objective-C classes above it end, which is where its own may
+    // begin; 0 where there are none, and for a class whose own are at constant
+    // offsets. A framework's are in the host's stand-in and take no room.
+    uint32_t ivarsAboveSwiftClass(const void* cls);
     uint32_t fixedLayoutGuestClass(const void* cls);
-    // Where in such an instance's guest block an ivar is, which is the
-    // guest's own offset for it; UINT32_MAX for any other ivar.
+    // Where in such an instance's guest block, or a Swift object's, an ivar
+    // is, which is the guest's own offset for it; UINT32_MAX for any other.
     uint32_t fixedIvarOffset(const void* ivar) const {
         auto it = fixed_ivar_at_.find(ivar);
         return it == fixed_ivar_at_.end() ? UINT32_MAX : it->second;

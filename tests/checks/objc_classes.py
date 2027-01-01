@@ -4482,6 +4482,183 @@ def check_an_instance_whose_isa_reads_as_an_address() -> None:
           (said.get("it is an instance of its own class"), said.get("it answers its own method")), ("yes", "7"))
 
 
+# A library's classes and what Swift puts below them, in files of their own as they are built: what one file sees of
+# another's class is its header. _SWIFT_BELOW's classes are made Swift's afterwards, by the two things the runtimes go by:
+# a bit of the class's data word, and the flags after it.
+_LIBRARY_SEEN = """
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+- (Class)class;
+@end
+@interface NSOperation : NSObject
+@end
+@interface Plain : NSObject
+@end
+@interface Model : Plain
+- (void)fill;
+- (int)filled;
+- (int)built;
+@end
+@interface Pair : Plain { int left, right; }
+- (void)fill;
+- (int)filled;
+@end
+@interface Work : NSOperation
+- (void)fill;
+- (int)filled;
+@end
+"""
+
+_LIBRARY = """
+@interface Model () { double wide; int schema, row, realm, made; id itself; }
+@end
+@implementation Model
+- (void)cxx_construct { made = 41; }
+- (void)fill { wide = 2.5, schema = 11, row = 22, realm = 33, itself = self; }
+- (int)filled { return wide == 2.5 && schema == 11 && row == 22 && realm == 33; }
+- (int)built { return made; }
+@end
+@implementation Pair
+- (void)fill { left = 1, right = 2; }
+- (int)filled { return left == 1 && right == 2; }
+@end
+@interface Work () { int kept; }
+@end
+@implementation Work
+- (void)fill { kept = 55; }
+- (int)filled { return kept == 55; }
+@end
+"""
+
+_SWIFT_BELOW = """
+typedef struct objc_ivar *Ivar;
+extern Ivar class_getInstanceVariable(Class, const char *);
+extern long ivar_getOffset(Ivar);
+extern id object_getIvar(id, Ivar);
+@interface Word : Model { @public int first; id second; int third; }
+@end
+@implementation Word
+- (int)sum { return first + third; }
+@end
+@interface Longer : Word { @public int fourth; }
+@end
+@implementation Longer
+- (int)sum { return [super sum] + fourth; }
+@end
+@interface Short : Plain { @public int only; }
+@end
+@implementation Short
+@end
+@interface Tight : Pair { @public int only; }
+@end
+@implementation Tight
+@end
+@interface Counted : Pair { @public int only; }
+@end
+@implementation Counted
+@end
+@interface Task : Work { @public int only; }
+@end
+@implementation Task
+@end
+static long at(id o, const char *name) { return ivar_getOffset(class_getInstanceVariable([o class], name)); }
+#define WORD(o, n) (*(int *)((char *)(o) + (n)))
+
+int asked_apart(void) {
+    Longer *w = [[Longer alloc] init];
+    w->first = 1, w->second = w, w->third = 3, w->fourth = 4;
+    [w fill];
+    int all = (w->first == 1) | (w->second == w) << 1 | (w->third == 3) << 2 | (w->fourth == 4) << 3;
+    w->first = 5, w->second = 0, w->third = 6, w->fourth = 7;
+    return all | [w filled] << 4 | ([w sum] == 18) << 5;
+}
+int asked_built(void) { return [[[Longer alloc] init] built]; }
+int asked_by_name(void) {
+    Longer *w = [[Longer alloc] init];
+    w->first = 101, w->second = w, w->fourth = 104;
+    [w fill];
+    return (WORD(w, at(w, "first")) == 101) | (WORD(w, at(w, "fourth")) == 104) << 1 | (WORD(w, at(w, "row")) == 22) << 2 |
+           (object_getIvar(w, class_getInstanceVariable([w class], "second")) == w) << 3 |
+           (object_getIvar(w, class_getInstanceVariable([w class], "itself")) == w) << 4;
+}
+int asked_two_words(void) {
+    Tight *t = [[Tight alloc] init];
+    t->only = 7;
+    [t fill];
+    return (t->only == 7) | [t filled] << 1 | (WORD(t, at(t, "only")) == 7) << 2;
+}
+int asked_framework(void) {
+    Task *t = [[Task alloc] init];
+    t->only = 7;
+    [t fill];
+    return (t->only == 7) | [t filled] << 1 | (WORD(t, at(t, "only")) == 7) << 2;
+}
+int asked_nothing_above(void) {
+    Short *s = [[Short alloc] init];
+    s->only = 9;
+    return at(s, "only") * 100 + WORD(s, 4);
+}
+int asked_counted(void) {
+    Counted *c = [[Counted alloc] init];
+    c->only = 8;
+    return at(c, "only") * 100 + WORD(c, 12);
+}
+"""
+
+_SWIFT_BELOW_STUB = _FOUNDATION_STUB.replace(
+    "dyld_stub_binder ]", "dyld_stub_binder, _class_getInstanceVariable, _ivar_getOffset, _object_getIvar, _objc_alloc,"
+    " _objc_alloc_init, _objc_opt_class, _objc_msgSend, _objc_msgSendSuper2 ]")
+
+
+@tier("mac")
+def check_a_swift_class_begins_where_the_ivars_above_it_end() -> None:
+    """The ivars of a Swift class do not lie over those of the Objective-C class it is below.
+
+    Swift sees a library's class as its header shows it, puts the first property of a class below it after the words
+    every object of its has, and reads it through a global, which the guest's runtime moved past what the library's class
+    really holds as it realised the class. Here it stayed, as every offset of a Swift class did: a database library's
+    base class keeps the schema of a row where its model in Swift had a string, and the first row added was sent the
+    string's length for a schema. A class whose instances Swift counts itself has its offsets in the code as constants;
+    moved, a dictionary of libswiftCore's read its storage where there was none and the launch ended there."""
+    print("\na Swift class begins where the ivars above it end")
+    clang = ["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-Os", "-w"]
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp)
+        (where / "Foundation.tbd").write_text(_SWIFT_BELOW_STUB)
+        for name, source in (("plain", "@implementation Plain\n@end\n"), ("library", _LIBRARY), ("below", _SWIFT_BELOW)):
+            (where / f"{name}.m").write_text(_LIBRARY_SEEN + source)
+            subprocess.run([*clang, "-S", str(where / f"{name}.m"), "-o", str(where / f"{name}.s")], check=True,
+                           capture_output=True, timeout=120)
+        library = (where / "library.s").read_text()
+        (where / "library.s").write_text(library.replace('"cxx_construct"', '".cxx_construct"'))
+        below, made = re.subn(
+            r"(\t\.long\t__OBJC_CLASS_RO_\$_(\w+))\n",
+            lambda m: f"{m[1]}+1\n\t.long\t{2 if m[2] == 'Counted' else 0}, 0, 0, 0, 0, 0, 0\n", (where / "below.s").read_text())
+        (where / "below.s").write_text(below)
+        check("the classes are made Swift's", (made, library.count('"cxx_construct"')), (6, 1))
+        subprocess.run([*clang, "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name",
+                        "@executable_path/a.dylib", str(where / "Foundation.tbd"),
+                        *(str(where / f"{n}.s") for n in ("below", "library", "plain")), "-o", str(where / "a.dylib")],
+                       check=True, capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(where / "a.dylib")], capture_output=True, text=True).stdout
+        at = {n: "0x" + a for a, n in re.findall(r"^([0-9a-f]+) . _asked_(\w+)$", names, re.M)}
+        asked = {"apart": ("the class's own ivars and the hidden ones above it keep what each was given", 0x3F),
+                 "built": ("...which the class above builds as its instance is made", 41),
+                 "by_name": ("the runtime's offsets and object_getIvar find both", 0x1F),
+                 "two_words": ("two words above it that the header does show are not written over either", 7),
+                 "framework": ("nor is what a library keeps below a class of the system's", 7),
+                 "nothing_above": ("with nothing above it a class is where its image has it", 409),
+                 "counted": ("...as is one whose instances Swift counts, two words above it or not", 1208)}
+        for name, (what, value) in asked.items():
+            r = subprocess.run([str(M32RUN), str(where / "a.i32"), "--classes", "0", "--linked-sdk", "8.0", "--guestcall",
+                                at[name]], capture_output=True, text=True, errors="replace", timeout=120)
+            word = re.search(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", re.sub(r"\033\[[0-9;]*m", "", r.stdout))
+            check(what, int(word[1].replace("zero", "0"), 0) if word else (r.returncode, r.stderr[-300:]), value)
+
+
 @tier("mac")
 def check_an_accessor_that_only_shares_a_name() -> None:
     """An outlet named as a framework's property of another kind is set by its key, and the framework keeps its own.

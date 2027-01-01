@@ -2201,13 +2201,13 @@ def check_fixed_offset_ivars_get_a_guest_layout() -> None:
     mat = mat[:mat.index("return (void*)cls;")]
     check("...its offset globals keep the guest's values, which this side remembers",
           "fixed_ivar_at_[(const void*)iv] = a.guest_at + slide;" in mat
-          and "if (fixed_layout) {\n            if (slide && a.guest_at != UINT32_MAX) {" in mat,
+          and "if (fixed_layout || swift_class) {\n            if (slide && a.guest_at != UINT32_MAX) {" in mat,
           True)
     # A subclass compiled without the superclass's @implementation: its first
     # ivar sat at the superclass's hidden +8 until the guest's runtime slid it,
     # as moveIvars does.
     check("...slid past a superclass's hidden ivars as the guest's runtime slides them",
-          ("const uint32_t super_size = up == root ? 4u : guestDeclaredSize((const void*)up);" in mat,
+          (": up == root ? 4u\n                                                 : guestDeclaredSize((const void*)up);" in mat,
            "if (start < super_size) {" in mat,
            "slide = (super_size - start + widest - 1) & ~(widest - 1);" in mat,
            "memory_.write<uint32_t>(a.off_ptr, a.guest_at + slide);" in mat),
@@ -2219,8 +2219,8 @@ def check_fixed_offset_ivars_get_a_guest_layout() -> None:
     word = src[src.index("uint8_t* ObjCBridge::guestIvarBytes(void* target, const void* ivar, uint32_t size) const {"):]
     word = word[:word.index("\n}\n")]
     check("...and this side's own reads of an ivar go to the guest's block",
-          "fixedIvarOffset(ivar); guest_at != UINT32_MAX" in word
-          and "if (const uint32_t block = swiftObjectOf(target)) {" in word, True)
+          "if (const uint32_t block = swiftObjectOf(target)) {\n        const uint32_t guest_at = fixedIvarOffset(ivar);" in word
+          and "(guest_at != UINT32_MAX ? guest_at : " in word, True)
     off = src[src.index('if (sym == "_ivar_getOffset") {'):]
     off = off[:off.index("} else {")]
     check("...as does the offset the guest is told",
