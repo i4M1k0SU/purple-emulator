@@ -766,6 +766,16 @@ device says before a run; a case under fixed conditions reads none of it.
   another's view. The cases `fw_let_go_shown`, `fw_let_go_fade`, `fw_let_go_out`,
   `fw_let_go_held` and `fw_let_go_next`, each to be asked for alone; built against
   7.0, `fw_let_go_out` ends the process on iOS 9.
+- `cases/fw_bar_item_views.m` (device), `fw.itemview.*`: the size and the place of
+  a view an app gives a bar as an item's or as the title, by what it is, framed
+  before the bar is shown and after, and fitted. The cases `fw_itemview_nav_one`,
+  `fw_itemview_nav_two`, `fw_itemview_title`, `fw_itemview_tool_one` and
+  `fw_itemview_tool_two` (docs/uikit.md, "A view given to a bar").
+- `cases/fw_crowded_toolbar.m` (device), `fw.crowd.*`: where the items of a toolbar
+  lie, and whether any is put away, by how wide and how high they are and what
+  spaces are between them, and after others are set. The cases
+  `fw_crowded_toolbar_row`, `fw_crowded_toolbar_kinds` and `fw_crowded_toolbar_later`
+  (docs/uikit.md, "A full toolbar").
 - `cases/fw_mask_subview.m`, `fw.mask.*`: a view that is another's mask and is
   made its subview, or another's, in either order and by three sends: what is the
   mask and what the subview afterwards (docs/bridge.md, "A name the framework took

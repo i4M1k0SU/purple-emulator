@@ -222,6 +222,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/call_guest.mm"
 #include "objc_bridge/foot_bars.mm"
+#include "objc_bridge/bar_views.mm"
 #include "objc_bridge/era_buttons.mm"
 #include "objc_bridge/era_text_sizes.mm"
 

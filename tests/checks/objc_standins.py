@@ -10203,6 +10203,7 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
                    cut("static void ios32PutAt(UIView* v,") +
                    parts[parts.index("// On a picker: the views made for"):parts.index("static NSArray* ios32PartsOfAPicker(")] + section)
         section += "static void installWhatAToolbarHolds(void) {}\nstatic void installTheBarsAtTheFoot(void) {}\n"  # _FOOT_BAR_DRIVER
+        section += "void installTheViewsOfABar(void) {}\n"  # _BARS_VIEW_DRIVER
         section += cut("// UIButtonTypeRoundedRect was a white button with a grey edge", until="}  // namespace\n")
         section += cut("// Before iOS 7 a text was as many lines as it took", until="}  // namespace\n")
         header = read_source("core/include/ios32/objc_bridge.h")
@@ -20553,3 +20554,333 @@ def check_what_todays_uikit_does_with_an_older_name() -> None:
     check("the framework is given its own first of all",
           0 < entry.find("if (t->taken_from) {") < entry.find("calledByUIKitItself(") < entry.find("class_getMethodImplementation(t->taken_from,")
           < entry.find("ffi_call(cif, FFI_FN(own), ret, avalues);") < entry.find("answerMainQueueFirst"), True)
+
+
+_BARS_VIEW_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <unordered_set>
+#include <vector>
+@interface Guest : UIButton
+@end
+@implementation Guest
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)s withHorizontalFittingPriority:(UILayoutPriority)a verticalFittingPriority:(UILayoutPriority)b {
+    return CGSizeMake(7, 7);
+}
+@end
+// A controller that keeps free what a phone's does.
+@interface Keeps : UIViewController
+@end
+@implementation Keeps
+- (NSDirectionalEdgeInsets)systemMinimumLayoutMargins { return NSDirectionalEdgeInsetsMake(0, 16, 0, 16); }
+@end
+struct Bridge {
+    bool isSynthesisedClass(const void* c) { return c == (const void*)Guest.class; }
+};
+static Bridge g_the_bridge, *g_bridge = &g_the_bridge;
+static bool g_guests = true;
+static bool madeForTheGuest(id) { return g_guests; }
+static double g_sdk = 4.3;
+static double guestLinkedSdkTold() { return g_sdk; }
+static char kIos32GroundOfABar;
+static bool g_the_apps = true;
+static bool isAToolbarOfTheApps(UIToolbar*, NSArray*) { return g_the_apps; }
+// Says how often it was put somewhere.
+@interface Moved : UIView
+@end
+static int g_moves;
+@implementation Moved
+- (void)didMoveToSuperview { ++g_moves; }
+@end
+// Takes what a button sends.
+@interface Target : NSObject
+@end
+static id g_sender;
+@implementation Target
+- (void)go:(id)sender { g_sender = sender; }
+@end
+// -sendAction:to:from:forEvent: of an application, which a program has none of.
+@implementation UIApplication (Of)
++ (UIApplication*)sharedApplication { return class_createInstance(UIApplication.class, 0); }
+@end
+//@@ITEMS@@
+//@@CUT@@
+static std::string size(CGSize s) { return std::to_string((int)lround(s.width)) + "x" + std::to_string((int)lround(s.height)); }
+static CGSize fits(UIView* v) {
+    return [v systemLayoutSizeFittingSize:CGSizeMake(1000, 36) withHorizontalFittingPriority:50 verticalFittingPriority:50];
+}
+static UIImage* picture() {
+    UIGraphicsBeginImageContext(CGSizeMake(24, 18));
+    UIImage* const made = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return made;
+}
+static UIView* made(int kind) {
+    UIView* v = nil;
+    if (kind == 0) [(UIButton*)(v = [UIButton buttonWithType:UIButtonTypeCustom]) setBackgroundImage:picture() forState:UIControlStateNormal];
+    if (kind == 1) v = [[UIImageView alloc] initWithImage:picture()];
+    if (kind == 2) ((UILabel*)(v = [UILabel new])).text = @"Words";
+    if (kind == 3) v = [UITextField new];
+    if (kind == 4) v = [UIView new];
+    v.frame = CGRectMake(0, 0, 50, 30);
+    return v;
+}
+static void say(const char* what, std::string answer) { printf("%s: %s\n", what, answer.c_str()); }
+int main() {
+    @autoreleasepool {
+        const IMP uikits_items = class_getMethodImplementation(UIToolbar.class, @selector(items));
+        installTheViewsOfABar();
+        std::string given, framed, fitted, plain;
+        for (int kind = 0; kind < 5; ++kind) {
+            UIView* const v = made(kind);
+            UIBarButtonItem* const item = [[UIBarButtonItem alloc] initWithCustomView:v];
+            given += size(fits(v)) + " ";
+            v.frame = CGRectMake(3, 3, 80, 20);
+            framed += size(fits(v)) + " ";
+            [v sizeToFit];
+            if (kind < 2) fitted += size(v.bounds.size) + " ";
+            if (kind < 2) plain += size(fits(made(kind))) + " ";
+            [item release];
+        }
+        say("given to an item", given);
+        say("...and framed anew", framed);
+        say("...and fitted by the app", fitted);
+        say("given to none", plain);
+        UINavigationItem* const page = [[UINavigationItem alloc] initWithTitle:@"T"];
+        UIView* const title = made(0);
+        page.titleView = title;
+        say("a title", size(fits(title)));
+        UIBarButtonItem* const again = [[UIBarButtonItem alloc] initWithTitle:@"T" style:UIBarButtonItemStylePlain target:nil action:nil];
+        UIView* const later = made(1);
+        again.customView = later;
+        say("given later", size(fits(later)));
+        NSData* const kept = [NSKeyedArchiver archivedDataWithRootObject:@[ again, page ]];
+        NSArray* const back = [NSKeyedUnarchiver unarchiveObjectWithData:kept];
+        say("out of a nib", size(fits([back[0] customView])) + " " + size(fits([back[1] titleView])));
+        UIView* const laid = made(0);
+        laid.translatesAutoresizingMaskIntoConstraints = NO;
+        [[UIBarButtonItem alloc] initWithCustomView:laid];
+        say("one laid out by constraints", size(fits(laid)));
+        Guest* const own = [Guest new];
+        own.frame = CGRectMake(0, 0, 50, 30);
+        [[UIBarButtonItem alloc] initWithCustomView:own];
+        say("one that answers itself", size(fits(own)));
+        g_guests = false;
+        UIView* const systems = made(0);
+        [[UIBarButtonItem alloc] initWithCustomView:systems];
+        say("the system's own", size(fits(systems)));
+        g_guests = true;
+
+        // A row of views alone, by what an iPhone 5 has it (fw.crowd.*).
+        auto view = ^UIBarButtonItem*(CGFloat w, CGFloat h) {
+            UIView* const v = [[UIButton alloc] initWithFrame:CGRectMake(3, 3, w, h)];
+            return [[UIBarButtonItem alloc] initWithCustomView:v];
+        };
+        auto gap = ^UIBarButtonItem*(double w) {
+            UIBarButtonItem* const g = aSpace(w ? UIBarButtonSystemItemFixedSpace : UIBarButtonSystemItemFlexibleSpace);
+            if (w) g.width = w;
+            return g;
+        };
+        auto lie = ^(const char* what, double sdk, CGFloat high, NSArray* items) {
+            g_sdk = sdk;
+            UIToolbar* const bar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 320, high)];
+            bar.items = items;
+            [bar layoutSubviews];
+            std::string at;
+            for (UIBarButtonItem* one in items)
+                if (UIView* const v = one.customView)
+                    at += (v.superview == bar ? "" : "out:") + std::to_string((int)floor(v.frame.origin.x)) + "," +
+                          std::to_string((int)lround(v.frame.origin.y)) + " ";
+            say(what, at + (bar.items.count == items.count && bar.items[0] == items[0] ? "told" : "untold"));
+            return bar;
+        };
+        auto five = ^(CGFloat w) {
+            NSMutableArray* const row = [NSMutableArray array];
+            for (int i = 0; i < 5; ++i) [row addObjectsFromArray:@[ gap(0), view(w, 50) ]];
+            [row addObject:gap(0)];
+            return row;
+        };
+        lie("five of 50", 4.3, 50, five(50));
+        lie("five of 70", 4.3, 50, five(70));
+        lie("five of 50 from 7.0 on", 7.0, 50, five(50));
+        lie("close together", 4.3, 44, @[ view(50, 50), view(50, 44), view(50, 30) ]);
+        lie("with spaces of a width", 4.3, 50, @[ view(50, 50), gap(10), view(50, 50), gap(-10), view(50, 50) ]);
+        UIBarButtonItem *const stays = view(40, 20), *const goes = view(40, 20);
+        UIToolbar* const bar = lie("two", 4.3, 44, @[ stays, gap(0), goes ]);
+        say("UIKit is given", std::to_string([((id (*)(id, SEL))uikits_items)(bar, @selector(items)) count]));
+        bar.bounds = CGRectMake(0, 0, 480, 44);
+        [bar layoutSubviews];
+        say("in a wider bar", std::to_string((int)goes.customView.frame.origin.x));
+        UIToolbar* const fresh = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
+        UIBarButtonItem* const new_one = view(40, 20);
+        fresh.items = @[ new_one ];
+        say("before any layout", new_one.customView.superview == fresh ? "in it" : "not in it");
+        bar.items = @[ stays ];
+        say("one of them put away", std::string(goes.customView.superview ? "there" : "gone") + ", " + (stays.customView.superview == bar ? "there" : "gone"));
+        UIBarButtonItem* const moved = [[UIBarButtonItem alloc] initWithCustomView:[[Moved alloc] initWithFrame:CGRectMake(0, 0, 40, 20)]];
+        bar.items = @[ stays, moved ];
+        bar.items = @[ moved, stays ];
+        say("one that stays is put in", std::to_string(g_moves));
+        UIBarButtonItem* const swapped = view(40, 20);
+        bar.items = @[ stays, swapped ];
+        UIView* const old = swapped.customView;
+        swapped.customView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 20)];
+        say("an item given another view", std::string(old.superview ? "there" : "gone") + ", " + (swapped.customView.superview == bar ? "there" : "gone"));
+
+        // A row with something of the system's in it, by whether UIKit 27.3 was seen to show all of it.
+        auto words = ^(NSString* t) {
+            return [[UIBarButtonItem alloc] initWithTitle:t style:UIBarButtonItemStylePlain target:nil action:nil];
+        };
+        auto whose = ^(const char* what, CGFloat across, NSArray* items) {
+            UIToolbar* const row = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, across, 44)];
+            UIViewController* const page = [Keeps new];
+            [page.view addSubview:row];
+            row.items = items;
+            const NSUInteger given = [((id (*)(id, SEL))uikits_items)(row, @selector(items)) count];
+            say(what, std::string(given ? "UIKit's" : "ours") + (row.items.count == items.count ? "" : ", untold"));
+            return row;
+        };
+        auto icons = ^(int n) {
+            NSMutableArray* const all = [NSMutableArray array];
+            for (int k = 0; k < n; ++k) [all addObjectsFromArray:@[ aSpace(UIBarButtonSystemItemTrash), gap(0) ]];
+            return all;
+        };
+        UIBarButtonItem* const icon = aSpace(UIBarButtonSystemItemTrash);
+        whose("five icons", 320, icons(5));
+        whose("six icons", 320, icons(6));
+        whose("six icons in a wider bar", 402, icons(6));
+        whose("a view of 158 and two icons", 320, @[ view(158, 30), gap(0), icon, aSpace(UIBarButtonSystemItemAdd) ]);
+        whose("a view of 159 and two icons", 320, @[ view(159, 30), gap(0), icon, aSpace(UIBarButtonSystemItemAdd) ]);
+        whose("a view of 204 and Ok", 320, @[ view(204, 30), words(@"Ok") ]);
+        whose("a view of 205 and Ok", 320, @[ view(205, 30), words(@"Ok") ]);
+        whose("a space of 20 as well", 320, @[ view(185, 30), gap(20), words(@"Ok") ]);
+        whose("a space of less than nothing", 320, @[ view(205, 30), gap(-20), words(@"Ok") ]);
+        whose("five small views and an icon", 320, @[ view(10, 9), view(10, 9), view(10, 9), view(10, 9), view(10, 9), icon ]);
+        whose("one of 194 beside Edit", 320, @[ view(194, 30), aSpace(UIBarButtonSystemItemEdit) ]);
+        whose("one of 195 beside Edit", 320, @[ view(195, 30), aSpace(UIBarButtonSystemItemEdit) ]);
+        whose("one of 194 beside a picture of 60", 320, @[ view(194, 30), [[UIBarButtonItem alloc] initWithImage:^{
+            UIGraphicsBeginImageContext(CGSizeMake(60, 20));
+            UIImage* const made = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+            return made;
+        }() style:UIBarButtonItemStylePlain target:nil action:nil] ]);
+        g_the_apps = false;
+        whose("six icons of a bar of the system's", 320, icons(6));
+        g_the_apps = true;
+
+        UIBarButtonItem *const close = words(@"Close"), *const add = aSpace(UIBarButtonSystemItemAdd), *const edit = aSpace(UIBarButtonSystemItemEdit);
+        Target* const target = [Target new];
+        close.target = target;
+        close.action = @selector(go:);
+        add.enabled = NO;
+        UIToolbar* const full = whose("a full one", 320, @[ close, gap(0), view(150, 30), gap(0), add, edit ]);
+        [full layoutSubviews];
+        auto button = ^(UIBarButtonItem* item) { return (UIButton*)objc_getAssociatedObject(item, &kIos32ItemsButton); };
+        say("its buttons", std::string([button(close) currentTitle].UTF8String) + ", " + ([button(add) currentImage] ? "a picture" : "none") +
+                               (button(add).enabled ? ", on" : ", off") + ", " + ([button(edit) currentTitle].length ? "words" : "none"));
+        say("...stand in it", button(close).superview == full && button(close).frame.origin.x == 12 &&
+                                      fabs(CGRectGetMaxX(button(edit).frame) - 308) < 1 ? "from 12 to 308" : "elsewhere");
+        [button(close) sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [button(close) pressed:nil event:nil];
+        say("one is pressed", g_sender == close ? "the item's action, from the item" : "nothing");
+        say("a touch beside it", [button(close) pointInside:CGPointMake(4, -8) withEvent:nil] ? "is its" : "is not");
+        auto drawn = ^(const char* what, double sdk, UIColor* tint, UIColor* ground) {
+            g_sdk = sdk;
+            UIView* const under = [UIView new];
+            under.backgroundColor = ground;
+            objc_setAssociatedObject(full, &kIos32GroundOfABar, under, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            full.tintColor = tint;
+            [full layoutSubviews];
+            UIColor* const now = button(close).tintColor;
+            say(what, std::string([now isEqual:UIColor.whiteColor] ? "white" : [now isEqual:UIColor.labelColor] ? "today's" :
+                                  [now isEqual:UIColor.greenColor] ? "green" : "another") +
+                          ([[button(close) titleColorForState:UIControlStateNormal] isEqual:now] ? "" : ", its words not"));
+        };
+        drawn("in an old app's bar with a ground", 4.3, UIColor.greenColor, UIColor.grayColor);
+        drawn("...without one", 4.3, UIColor.greenColor, nil);
+        drawn("in a later app's bar with a colour", 7.0, UIColor.greenColor, UIColor.grayColor);
+        drawn("...and with none", 7.0, nil, UIColor.grayColor);
+        g_sdk = 4.3;
+        close.title = @"Away";
+        add.enabled = YES;
+        close.tintColor = UIColor.redColor;
+        [full layoutSubviews];
+        say("what the app changes of the item", std::string([button(close) currentTitle].UTF8String) + (button(add).enabled ? ", on" : ", off") +
+                                                    ([button(close).tintColor isEqual:UIColor.redColor] ? ", red" : ", not red"));
+        [full layoutSubviews];
+        say("where it is", [close frameInView:full].origin.x == 12 ? "at the button" : "nowhere");
+        full.frame = CGRectMake(0, 0, 600, 44);
+        [full layoutSubviews];
+        say("in a bar with room", std::string([((id (*)(id, SEL))uikits_items)(full, @selector(items)) count] ? "UIKit's" : "ours") +
+                                      (button(close).superview ? ", with its button" : ", and no button"));
+        full.frame = CGRectMake(0, 0, 320, 44);
+        [full layoutSubviews];
+        say("...and without again", button(close).superview == full ? "ours" : "UIKit's");
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_view_given_to_a_bar_keeps_its_size() -> None:
+    """A bar is told the size a view of the app's has, whatever the view would fit.
+
+    On an iPhone 5 the view of an item, and a title, have the size the app gave them, and another once it frames them
+    anew (fw.itemview.*). UIKit of iOS 26 asks -systemLayoutSizeFittingSize:withHorizontalFittingPriority:
+    verticalFittingPriority: and makes the view that: buttons shrank to their pictures, fields to nothing. A bar holds
+    nothing on Mac Catalyst without a window, so the question is put here.
+
+    And a toolbar shows all it has. UIKit of iOS 26 puts what does not fit behind a button of its own; the iPhone 5
+    closes the items up until they lie over one another (fw.crowd.*), and so they do here."""
+    print("\na view given to a bar")
+    part = read_source("core/src/bridge/objc_bridge/bar_views.mm").replace("if (@available(iOS 26, *)) {", "if (true) {")
+    calls = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    put = "".join(_part(calls, head) + "\n}\n" for head in ("static IMP uikitsOwn(", "static void putInPlace("))
+    program = _BARS_VIEW_DRIVER.replace("//@@ITEMS@@", read_source("core/src/bridge/objc_bridge/toolbar_items.mm"))
+    error, answers = _catalyst_run(program.replace("//@@CUT@@", put + part), "bars_view")
+    said = dict(answers)
+    check("the views run", error, "")
+    check("a button, a picture, words, a field and a plain view are as large as they were made",
+          (said.get("given to an item"), said.get("...and framed anew")), ("50x30 " * 5, "80x20 " * 5))
+    check("...the app's own -sizeToFit is the view's as ever, and so is a view no bar was given",
+          (said.get("...and fitted by the app"), said.get("given to none")), ("24x18 24x18 ", "24x18 24x18 "))
+    check("a title is too, and a view given later or read out of a nib",
+          [said.get(k) for k in ("a title", "given later", "out of a nib")], ["50x30", "50x30", "50x30 50x30"])
+    check("not one the app laid out by constraints, one that answers itself, or the system's",
+          [said.get(k) for k in ("one laid out by constraints", "one that answers itself", "the system's own")],
+          ["24x18", "7x7", "24x18"])
+    # In whole points, less what is left of one: 75.3 of the phone's 75, 253.7 of its 254.
+    check("a row of views alone stands as on an iPhone 5, in the bar itself, and the app is told its items",
+          [said.get(k) for k in ("five of 50", "five of 70", "five of 50 from 7.0 on", "close together", "with spaces of a width")],
+          ["13,0 74,0 135,0 196,0 257,0 told", "-4,0 60,0 125,0 189,0 253,0 told", "15,0 75,0 135,0 194,0 254,0 told",
+           "12,-3 72,0 132,7 told", "12,0 82,0 132,0 told"])
+    check("...UIKit is given none of it, the views are in the bar at once, and they move as it gets wider",
+          [said.get(k) for k in ("UIKit is given", "before any layout", "in a wider bar")], ["0", "in it", "428"])
+    check("...a view goes with its item, or where the item is given another",
+          (said.get("one of them put away"), said.get("an item given another view"), said.get("one that stays is put in")),
+          ("gone, there", "gone, there", "1"))
+    check("a row with something of the system's in it is UIKit's to draw as long as UIKit shows all of it",
+          [said.get(k) for k in ("five icons", "six icons", "six icons in a wider bar", "a view of 158 and two icons", "a view of 159 and two icons",
+                                 "a view of 204 and Ok", "a view of 205 and Ok", "a space of 20 as well", "a space of less than nothing",
+                                 "one of 194 beside Edit", "one of 195 beside Edit", "one of 194 beside a picture of 60",
+                                 "six icons of a bar of the system's", "five small views and an icon")],
+          ["UIKit's", "ours", "UIKit's", "UIKit's", "ours", "UIKit's", "ours", "ours", "ours", "UIKit's", "ours", "UIKit's", "UIKit's",
+           "ours"])
+    check("there a button stands for each of the system's, with its picture or its words, as the app left it",
+          [said.get(k) for k in ("a full one", "its buttons", "...stand in it")], ["ours", "Close, a picture, off, words", "from 12 to 308"])
+    check("...does what the item does, and changes with it",
+          [said.get(k) for k in ("one is pressed", "a touch beside it", "what the app changes of the item", "where it is")],
+          ["the item's action, from the item", "is its", "Away, on, red", "at the button"])
+    check("one the app gave no colour is white where the bar has no ground, and in the bar's colour from iOS 7 on",
+          [said.get(k) for k in ("in an old app's bar with a ground", "...without one", "in a later app's bar with a colour", "...and with none")],
+          ["today's", "white", "green", "today's"])
+    check("a bar that gets wider is given back to UIKit, and taken again",
+          [said.get(k) for k in ("in a bar with room", "...and without again")], ["UIKit's, and no button", "ours"])
+    check("it is installed with the rest of the era's", "        installTheViewsOfABar();\n" in calls, True)
+    check("...and only where UIKit asks so", "    if (@available(iOS 26, *)) {\n    } else {\n        return;\n    }\n" in
+          read_source("core/src/bridge/objc_bridge/bar_views.mm"), True)

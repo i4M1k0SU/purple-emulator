@@ -1871,6 +1871,7 @@ static void installTheErasButtons(void);
 static void installTheErasTextSizes(void);
 static void installWhatAToolbarHolds(void);
 static void installTheBarsAtTheFoot(void);
+void installTheViewsOfABar(void);
 
 // The guest's window a view of its is in that has just become the first responder, where the
 // keyboard would not come up for it: UIKit's of today comes for the key window alone. On an
@@ -2114,6 +2115,7 @@ static void installEraUIKitDefaults(void) {
         installThePlaceOfABarsPage();
         installWhatAToolbarHolds();
         installTheBarsAtTheFoot();
+        installTheViewsOfABar();
         installTheWatchOnTheSafeArea();
     });
 }
