@@ -1257,8 +1257,22 @@ int ObjCBridge::addGuestPropertyList(void* cls_v, uint32_t list, bool from_categ
             pairs.push_back({letters[k].c_str(), keep[k].c_str()});
         }
         if (pairs.empty()) continue;
-        if (class_addProperty(cls, name.c_str(), pairs.data(),
-                              static_cast<unsigned int>(pairs.size()))) {
+        const unsigned int letters_n = static_cast<unsigned int>(pairs.size());
+        if (class_addProperty(cls, name.c_str(), pairs.data(), letters_n)) {
+            ++added;
+        } else if (Class up = class_getSuperclass(cls);
+                   up && class_getProperty(up, name.c_str()) == class_getProperty(cls, name.c_str())) {
+            // Refused for the one a class above has. See properties_aside_.
+            auto takes = [&](void* holder) {
+                return class_addProperty((Class)holder, name.c_str(), pairs.data(), letters_n);
+            };
+            auto holder = std::find_if(property_holders_.begin(), property_holders_.end(), takes);
+            if (holder == property_holders_.end()) {
+                Class made = objc_allocateClassPair(nil, "Ios32PropertiesOfTheGuest", 0);
+                if (!made || !takes((void*)made)) continue;
+                holder = property_holders_.insert(holder, (void*)made);
+            }
+            properties_aside_[cls_v].push_back(class_getProperty((Class)*holder, name.c_str()));
             ++added;
         }
         if (from_category) addLayerDynamicAccessors(cls, name, letters, keep);

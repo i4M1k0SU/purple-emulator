@@ -705,10 +705,7 @@
         if (!cls) cls = (Class)classForGuestAddress(cpu.r[0]);
         cls = realizedClass(cls);
         std::string name = guestString(cpu.r[1]);
-        objc_property_t prop = cls && !name.empty()
-                                   ? class_getProperty(cls, name.c_str())
-                                   : nullptr;
-        returnToGuest(interpreter, metadataHandle(prop));
+        returnToGuest(interpreter, cls && !name.empty() ? metadataHandle(propertyOf((const void*)cls, name.c_str())) : 0u);
         r.handled = true;
         return r;
     }
@@ -948,6 +945,8 @@
         if (!proto && !pa.name.empty()) proto = objc_getProtocol(pa.name.c_str());
         unsigned int n = 0;
         objc_property_t* props = proto ? protocol_copyPropertyList(proto, &n) : nullptr;
+        // All of them came with iOS 8; see aPropertySince8.
+        if (n && protocol_isEqual(proto, @protocol(NSObject)) && aPropertySince8([NSObject class], props[0])) n = 0;
         const uint32_t out = cpu.r[1];
         if (out && memory_.isWritable(out) &&
             memory_.regionEnd(out) >= static_cast<uint64_t>(out) + 4) {
@@ -968,23 +967,20 @@
         Class cls = (Class)objectFor(cpu.r[0]);
         if (!cls) cls = (Class)classForGuestAddress(cpu.r[0]);
         cls = realizedClass(cls);
-        unsigned int n = 0;
-        objc_property_t* props = cls ? class_copyPropertyList(cls, &n) : nullptr;
+        const std::vector<const void*> props = propertiesOf((const void*)cls);
+        const uint32_t n = static_cast<uint32_t>(props.size());
         const uint32_t out = cpu.r[1];
         if (out && memory_.isWritable(out) &&
             memory_.regionEnd(out) >= static_cast<uint64_t>(out) + 4) {
             memory_.write<uint32_t>(out, n);
         }
         uint32_t list = 0;
-        if (props && n) {
+        if (n) {
             list = allocGuest(static_cast<size_t>(n) * 4);
-            for (unsigned int i = 0; list && i < n; ++i) {
+            for (uint32_t i = 0; list && i < n; ++i) {
                 memory_.write<uint32_t>(list + i * 4, metadataHandle(props[i]));
             }
         }
-        // The runtime's array is this side's to free; the guest's copy of it
-        // is the guest's, and free() on the guest heap already knows it.
-        if (props) free(props);
         returnToGuest(interpreter, list);
         r.handled = true;
         return r;

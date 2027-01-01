@@ -2079,6 +2079,46 @@ static Class realizedClass(Class cls) {
     return cls;
 }
 
+// Whether an app built before iOS 8 knows nothing of a property its runtime names
+// today. hash, superclass, description and debugDescription were methods until
+// then, and so was all else NSObject lists: an app's own model of 2011 that walked
+// its classes up to NSObject found only what it had declared itself. Today's list
+// has names key-value coding refuses, as an iPhone 5's has had.
+static bool aPropertySince8(Class of, objc_property_t prop) {
+    if (!prop || !(guestLinkedSdkTold() < 8.0)) return false;
+    if (of == [NSObject class]) return true;
+    if (g_bridge && g_bridge->isSynthesisedClass((const void*)of)) return false;
+    for (const char* name : {"hash", "superclass", "description", "debugDescription"})
+        if (strcmp(property_getName(prop), name) == 0) return true;
+    return false;
+}
+
+const void* ObjCBridge::propertyOf(const void* of, const char* name) const {
+    for (Class c = (Class)of; c; c = class_getSuperclass(c)) {
+        auto aside = properties_aside_.find((const void*)c);
+        if (aside != properties_aside_.end())
+            for (const void* p : aside->second)
+                if (strcmp(property_getName((objc_property_t)p), name) == 0) return p;
+        objc_property_t p = class_getProperty(c, name);
+        if (!p) return nullptr;
+        Class up = class_getSuperclass(c);
+        if (!up || class_getProperty(up, name) != p) return aPropertySince8(c, p) ? nullptr : p;
+    }
+    return nullptr;
+}
+
+std::vector<const void*> ObjCBridge::propertiesOf(const void* of) const {
+    std::vector<const void*> all;
+    unsigned int n = 0;
+    objc_property_t* props = of ? class_copyPropertyList((Class)of, &n) : nullptr;
+    for (unsigned int i = 0; i < n; ++i)
+        if (!aPropertySince8((Class)of, props[i])) all.push_back(props[i]);
+    free(props);
+    auto aside = properties_aside_.find(of);
+    if (aside != properties_aside_.end()) all.insert(all.end(), aside->second.begin(), aside->second.end());
+    return all;
+}
+
 // An Info.plist as the guest's own device read it.
 //
 // CFBundle does not hand out the file. A key may be written for one platform

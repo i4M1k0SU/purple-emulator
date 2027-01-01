@@ -771,6 +771,10 @@ device says before a run; a case under fixed conditions reads none of it.
   before the bar is shown and after, and fitted. The cases `fw_itemview_nav_one`,
   `fw_itemview_nav_two`, `fw_itemview_title`, `fw_itemview_tool_one` and
   `fw_itemview_tool_two` (docs/uikit.md, "A view given to a bar").
+- `cases/fw_property_list.m` (device), `fw.proplist.*`: the properties some of the
+  system's classes list, which of NSObject's key-value coding refuses, and a class of the
+  app's that declares two again. The cases `fw_proplist_nsobject`, `fw_proplist_again` and
+  `fw_proplist_others` (docs/bridge.md, "The properties a class is asked for").
 - `cases/fw_nav_bar_row.m` (device), `fw.navrow.*`: where a navigation bar puts the
   items at its ends and its title, by what they are and what spaces are among them,
   one of less than nothing too. The cases `fw_navrow_views` and `fw_navrow_systems`

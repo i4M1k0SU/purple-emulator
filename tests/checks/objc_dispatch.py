@@ -1280,11 +1280,12 @@ def check_runtime_metadata_is_not_asked_whether_it_is_an_object() -> None:
     # Each handler that answers with the runtime's own record of a class. A
     # Protocol is an object and still goes through opaqueHandle.
     check("the handlers that answer a property or an ivar mint one",
-          (src.count("metadataHandle(props[i])"), src.count("metadataHandle(prop)"),
+          (src.count("metadataHandle(props[i])"), src.count("metadataHandle(propertyOf("),
            src.count("metadataHandle(ivars[i])"), src.count("metadataHandle(iv)"),
            "opaqueHandle(protos[i])" in src, "returnToGuest(interpreter, opaqueHandle(p));" in src),
           (2, 1, 1, 3, True, True))
-    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--protos", "--classes", "0"],
+    # NSObject lists no property to an app linked before iOS 8.
+    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--protos", "--classes", "0", "--linked-sdk", "8.0"],
                        capture_output=True, text=True, timeout=120)
 
     def said(what: str) -> int:

@@ -637,6 +637,12 @@ private:
     // whether this bridge made it. guestDealloc needs exactly that: a guest
     // -dealloc further up the chain must run, and a framework one must not.
     std::unordered_set<const void*> synthesised_classes_;
+    // The properties a guest class declares by a name a class above it has too,
+    // objc_property_t. An image may say so and class_addProperty refuses it, so
+    // they are kept on classes of their own that are never registered: as many
+    // as one name needs.
+    std::unordered_map<const void*, std::vector<const void*>> properties_aside_;
+    std::vector<void*> property_holders_;
     // ...and which guest class_t each one was made from. objectFor already
     // answers a guest class_t with the class synthesised for it; this is the
     // same fact the other way, so that a class handed back to the guest is the
@@ -1448,6 +1454,11 @@ private:
     // One guest property_list_t onto a class, the half of the above that a
     // category's instanceProperties needs too. Answers how many were added.
     int addGuestPropertyList(void* cls, uint32_t list, bool from_category = false);
+    // A property of `cls` by its name, objc_property_t, as the guest's runtime
+    // finds it: the class's own before the one above it. See properties_aside_.
+    const void* propertyOf(const void* cls, const char* name) const;
+    // Those the class itself declares, without the ones above it.
+    std::vector<const void*> propertiesOf(const void* cls) const;
 
     // The protocols a guest class_ro_t adopts, onto the host stand-in, so
     // that conformsToProtocol: has something to answer out of.

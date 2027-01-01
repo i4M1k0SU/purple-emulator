@@ -228,6 +228,7 @@ ObjCBridge::~ObjCBridge() {
     // guests, and a stand-in holding the last one's heap would allocate out
     // of freed memory for the next.
     if (ios32_standins_heap() == &libc_.heap()) ios32_standins_set_heap(nullptr);
+    for (void* holder : property_holders_) objc_disposeClassPair((Class)holder);
     // The weak references the literals of borrowed host blocks hold, which
     // are cells of their own; see guestBlockForNative.
     for (auto& standin : native_blocks_) {
