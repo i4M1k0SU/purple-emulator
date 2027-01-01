@@ -770,6 +770,12 @@ device says before a run; a case under fixed conditions reads none of it.
   made its subview, or another's, in either order and by three sends: what is the
   mask and what the subview afterwards (docs/bridge.md, "A name the framework took
   since"). UIKit raises for it since iOS 26.
+- `cases/fw_taken_and_put_back.m` (device), `fw.putback.*`: what a navigation
+  controller, its page and its delegate hear as the app takes its view out of the
+  window and puts it back, and of a page pushed and popped after that. The cases
+  `fw_putback_plain`, `fw_putback_once`, `fw_putback_flip`, `fw_putback_root` and
+  `fw_putback_page`, each to be asked for alone (docs/uikit.md, "A window the
+  launcher gave a root").
 - `cases/fw_window_end.m` (device), `fw.window.end.*`: what goes, and when, with
   a window the app made, showed and lets go of, by what is in it and who else
   holds that (docs/uikit.md, "A window the app lets go of").

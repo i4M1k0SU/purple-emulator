@@ -871,6 +871,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     }
     // Nor what UIKit says again of a view that has only been moved.
     if (!off_main && !t->block && !t->function && t->selector.compare(0, 4, "view") == 0) {
+        if (t->selector == "viewWillAppear:") b->noteItComes((const void*)self_obj);
         if (t->selector == "viewWillDisappear:") {
             b->noteItGoes((const void*)self_obj);
         } else if (b->saidOfAMoveAlone((const void*)self_obj, t->selector)) {

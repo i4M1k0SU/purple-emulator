@@ -2401,6 +2401,16 @@ noted as it is given a root, by the launcher or by the app, and hear from then o
 only what they have not heard, until UIKit says that one goes for another reason
 (`controllersAreMoved`, `saidOfAMoveAlone`, `noteItGoes`).
 
+Its view taken out and put back. An app shows a page of its own in the window's
+place for a while: it takes the controller's view out and puts it in again. On an
+iPhone 5 the controller and its page are told that they go and that they come, every
+time, a window's root no less than another (`fw.putback.*`,
+`tools/devprobe/cases/fw_taken_and_put_back.m`). Today's UIKit says neither of a
+root's view, and a navigation controller that has not appeared tells its delegate of
+no page that is pushed or popped. An app that hides its bar as the delegate was left
+with the bar over its first page. So where UIKit says nothing the send itself does,
+both ways (`GuestMovesARoot`).
+
 When it ends. The window of the time held the view and not the controller, whose
 end is the app's last release of it, there and then, with its view left where it
 is (`fw.letgo.*`, `tools/devprobe/cases/fw_let_go_shown.m`). A page that fades

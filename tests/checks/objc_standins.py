@@ -4993,6 +4993,9 @@ struct ObjCBridge {
     void aViewIsTakenOut(void*) {}
     void forgetWhoWent() {}
     bool heardItGo(const void*) { return true; }
+    const void* came = nullptr;
+    void forgetWhoCame() { came = nullptr; }
+    bool heardItCome(const void* c) { return came == c; }
 };
 static double guestLinkedSdkTold() { return 4.3; }
 static void Ios32AGuestTurnsAView(PlainWindow* w) { g_placed += w != nil; }
@@ -5018,6 +5021,22 @@ static void Ios32TakesTheTransitionOut(UIView*) {}
 }
 - (BOOL)isBeingDismissed {
     return self.going;
+}
+@end
+
+// A root that says what it is told of its appearance.
+@interface Told : Shown
+@end
+static std::string g_told;
+@implementation Told
+- (void)beginAppearanceTransition:(BOOL)appears animated:(BOOL)a {
+    g_told += appears ? "comes" : "goes";
+}
+- (void)endAppearanceTransition {
+    g_told += ", ended";
+}
+- (UIViewController*)presentedViewController {
+    return self.by;
 }
 @end
 
@@ -5105,6 +5124,40 @@ int main() {
         taken("one of a window of the launcher's goes", turned, "removeFromSuperview");
         [turned removeFromSuperview];
         taken("one in no window goes", turned, "removeFromSuperview");
+        // The root's own view, taken out before and put in again.
+        Told* const root = [[Told alloc] init];
+        w.rootViewController = root;
+        auto put = ^(const char* what, UIView* into, UIView* v, const char* sel, void (^uikit)(void)) {
+            g_told = "nothing";
+            {
+                GuestMovesARoot m(*b, into, sel, v);
+                g_told.clear();
+                [into addSubview:v];
+                if (uikit) uikit();
+            }
+            printf("%s: %s\n", what, g_told.empty() ? "nothing" : g_told.c_str());
+            [v removeFromSuperview];
+        };
+        put("the root's view is put back", w, root.view, "addSubview:", nil);
+        put("...by another send, below a view", w, root.view, "insertSubview:atIndex:", nil);
+        put("...into a view in the window", straight, root.view, "addSubview:", nil);
+        put("...and UIKit says so itself", w, root.view, "addSubview:", ^{ b->came = root; });
+        put("the root's view is put back once more", w, root.view, "addSubview:", nil);
+        UIView* const holder = [[UIView alloc] init];
+        [holder addSubview:root.view];
+        put("the view that holds it is put in", w, holder, "addSubview:", nil);
+        [root.view removeFromSuperview];
+        put("another's view is put in", w, [[UIView alloc] init], "addSubview:", nil);
+        root.by = [[Shown alloc] init];
+        put("a page is up over the root", w, root.view, "addSubview:", nil);
+        root.by = nil;
+        [w addSubview:root.view];
+        put("the root's view is moved within it", straight, root.view, "addSubview:", nil);
+        w.hidden = YES;
+        put("the window is hidden", w, root.view, "addSubview:", nil);
+        w.hidden = NO;
+        w.rootViewController = nil;
+        put("the window has no root", w, root.view, "addSubview:", nil);
     }
     return 0;
 }
@@ -5147,6 +5200,14 @@ def check_the_view_a_page_went_over_comes_back_turned() -> None:
                                  "one in no window goes")],
           ["window placed 1, looked through 0", "window placed 1, looked through 1"]
           + ["window placed 0, looked through 0"] * 4)
+    # An iPhone 5 tells it so each time (fw.putback.*), and today's UIKit says nothing of a root's view.
+    check("the root's controller is told that it appears as the guest puts its view back, where UIKit says nothing",
+          [said.get(k) for k in ("the root's view is put back", "...by another send, below a view", "...into a view in the window",
+                                 "the root's view is put back once more", "the view that holds it is put in")],
+          ["comes, ended"] * 5)
+    check("...and not where UIKit does, nor for a view that is no root's, was not out or is not shown",
+          [said.get(k) for k in ("...and UIKit says so itself", "another's view is put in", "the root's view is moved within it",
+                                 "a page is up over the root", "the window is hidden", "the window has no root")], ["nothing"] * 6)
 
 
 @tier("anywhere")
@@ -10234,6 +10295,7 @@ struct ObjCBridge {
                class_getMethodImplementation(UIViewController.class, said);
     }
     void noteItGoes(const void *) {}
+    void noteItComes(const void *) {}
 };
 static ObjCBridge the_bridge, *g_bridge = &the_bridge;
 @@CUT@@

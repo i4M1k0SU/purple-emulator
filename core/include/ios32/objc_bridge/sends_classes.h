@@ -397,6 +397,10 @@ public:
     void noteItGoes(const void* controller);
     bool heardItGo(const void* controller) const { return went_ == controller; }
     void forgetWhoWent() { went_ = nullptr; }
+    // And that it comes, the last that UIKit said it of.
+    void noteItComes(const void* controller) { came_ = controller; }
+    bool heardItCome(const void* controller) const { return came_ == controller; }
+    void forgetWhoCame() { came_ = nullptr; }
     // What the guest asked to be sent a selector later, by
     // -performSelector:withObject:afterDelay:, and the cancelling of every one
     // of those still pending, which the teardown does before it gives the
@@ -420,6 +424,7 @@ private:
     // Those of controllersAreMoved, and the last of noteItGoes.
     std::unordered_set<const void*> moved_;
     const void* went_ = nullptr;
+    const void* came_ = nullptr;
     std::mutex delayed_mutex_;
     std::unordered_set<const void*> delayed_targets_;
     // A URL the guest itself is registered to handle, sent back to the guest's

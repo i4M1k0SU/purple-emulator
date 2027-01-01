@@ -1031,6 +1031,12 @@ struct GuestTakesViewDown {
 // and its controller was told that it goes. Today's UIKit keeps it in a holder
 // inside the window, and says nothing of one that is taken out of that.
 //
+// And -addSubview: and its like that bring it back, by itself or in another view. The
+// controller was told that it appears, all of it inside the send (fw.putback.*), and
+// today's UIKit says nothing of that either. A navigation controller that has not appeared
+// tells its delegate of no page any more: an app that took its view out for a page of help,
+// and that hides the bar as the delegate, was left with the bar over its first page.
+//
 // Which way the launcher turns a window may go by a view that goes: the page of a
 // score library, turned for the other landscape than the game under it, had the
 // window stay turned for itself, and the game upside down.
@@ -1038,12 +1044,23 @@ struct GuestMovesARoot {
     ObjCBridge& b;
     UIViewController* moved = nil;
     UIViewController* leaving = nil;
+    UIViewController* coming = nil;
     UIWindow* left = nil;
     bool kept_back = false, outer = false;
     GuestMovesARoot(ObjCBridge& bridge, id receiver, const char* sel, id given) : b(bridge) {
-        if (!sel || (strcmp(sel, "setRootViewController:") != 0 && strcmp(sel, "removeFromSuperview") != 0) ||
+        const bool puts_in = sel && (strcmp(sel, "addSubview:") == 0 || strncmp(sel, "insertSubview:", 14) == 0);
+        if (!sel || (!puts_in && strcmp(sel, "setRootViewController:") != 0 && strcmp(sel, "removeFromSuperview") != 0) ||
             object_isClass(receiver) || !NSThread.isMainThread)
             return;
+        if (puts_in) {
+            if (![receiver isKindOfClass:UIView.class]) return;
+            UIWindow* const w = [receiver isKindOfClass:UIWindow.class] ? receiver : ((UIView*)receiver).window;
+            UIViewController* const c = w.rootViewController;
+            if (!c || w.hidden || !c.isViewLoaded || c.view.window || c.presentedViewController) return;
+            coming = [c retain];
+            b.forgetWhoCame();
+            return;
+        }
         if (sel[0] == 's') {
             if (![receiver isKindOfClass:UIWindow.class] || ![given isKindOfClass:UIViewController.class]) return;
             UIWindow* const w = receiver;
@@ -1082,7 +1099,12 @@ struct GuestMovesARoot {
             [leaving beginAppearanceTransition:NO animated:NO];
             [leaving endAppearanceTransition];
         }
+        if (coming && coming.view.window && !b.heardItCome((const void*)coming)) {
+            [coming beginAppearanceTransition:YES animated:NO];
+            [coming endAppearanceTransition];
+        }
         if (left) g_view_taken_out_hook((void*)left);
+        [coming release];
         [moved release];
         [leaving release];
         [left release];
@@ -1984,7 +2006,7 @@ void hearTheFirstHalves() {
             method_setImplementation(m, imp_implementationWithBlock(^(UIViewController* self, BOOL animated) {
                 ObjCBridge* const b = g_bridge;
                 const double sdk = guestLinkedSdkTold();
-                if (b && !will && NSThread.isMainThread) b->noteItGoes((const void*)self);
+                if (b && NSThread.isMainThread) will ? b->noteItComes((const void*)self) : b->noteItGoes((const void*)self);
                 if (b && sdk < 5.0 && NSThread.isMainThread &&
                     b->guestImplements((void*)self, after))
                     appearanceBeginsUntold(self, will, (UIView*)t_guest_adding_into);
