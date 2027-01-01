@@ -1250,7 +1250,7 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
     //
     // Not from inside a draw callback this thread is running itself, as on
     // the ffi path; see t_own_draw_callback.
-    if (![NSThread isMainThread] && !insideOwnDrawCallback() &&
+    if (![NSThread isMainThread] && !insideOwnDrawCallback() && !aRunLoopIsToTakeIt(sel_getName(sel)) &&
         (mainThreadOnlyReceiver(receiver) ||
          mainThreadOnlyApplicationSend(receiver, sel_getName(sel)) ||
          mainThreadOnlyNibSend(receiver, sel_getName(sel)) ||

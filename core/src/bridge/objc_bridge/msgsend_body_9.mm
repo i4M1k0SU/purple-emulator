@@ -746,7 +746,7 @@
     // two deliberately are not. Not from inside a draw callback this thread
     // is running itself: the main thread may be waiting for this one, see
     // t_own_draw_callback.
-    if (![NSThread isMainThread] && !insideOwnDrawCallback() &&
+    if (![NSThread isMainThread] && !insideOwnDrawCallback() && !aRunLoopIsToTakeIt(sel_name) &&
         (mainThreadOnlyReceiver(receiver) ||
          mainThreadOnlyApplicationSend(receiver, sel_name) ||
          mainThreadOnlyNibSend(receiver, sel_name) ||

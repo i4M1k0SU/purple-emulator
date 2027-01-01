@@ -12084,6 +12084,16 @@ int main() {
         ask("no stand-in", sound, {"play"});
         ask("a class", [Ios32MoviePlayer class], {"play", "alloc"});
         ask("nothing", nil, {"play"});
+        printf("a run loop takes:");
+        for (const char* name : {"performSelectorOnMainThread:withObject:waitUntilDone:",
+                                 "performSelectorOnMainThread:withObject:waitUntilDone:modes:",
+                                 "performSelector:onThread:withObject:waitUntilDone:",
+                                 "performSelectorInBackground:withObject:", "performSelector:withObject:afterDelay:",
+                                 "performSelector:withObject:afterDelay:inModes:",
+                                 "cancelPreviousPerformRequestsWithTarget:selector:object:", "performSelector:",
+                                 "performSelector:withObject:", "performBatchUpdates:completion:", "setHidden:", "center"})
+            printf(" %d", aRunLoopIsToTakeIt(name));
+        printf(" %d\n", aRunLoopIsToTakeIt(nullptr));
     }
     return 0;
 }
@@ -12099,17 +12109,27 @@ def check_a_stand_in_that_puts_views_up_is_sent_to_on_the_main_thread() -> None:
     filled it, and found it made the second time: an opening film was its subtitles over black. So what the
     stand-ins do that are no views is carried over before it begins. What reads a number is not, and neither is
     the making of one.
+
+    And a perform for a run loop is asked for where the guest asks for it, of a view too. A game's thread
+    asks for each frame with one that waits; carried over, it was done in the middle of the view's layout,
+    which held the lock the frame is drawn under.
     """
     print("\nwhat a guest's thread asks of a film's player, a popover or a search display is done on the main thread")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    cut = _part(src, "static bool mainThreadOnlyStandInSend(id receiver, const char* name) {") + "\n}\n"
+    cut = "".join(_part(src, head) + "\n}\n"
+                  for head in ("static bool aRunLoopIsToTakeIt(const char* name) {",
+                               "static bool mainThreadOnlyStandInSend(id receiver, const char* name) {"))
     error, said = _catalyst_run(_STAND_IN_SENDS_DRIVER.replace("@@CUT@@", cut), "stand_in_sends")
     check("the rule builds and runs", error, "")
     check("everything it does, the reading of a number and the making of one left where they are", said,
           (("a film does", "1 1 1 1 1"), ("the guest's kind of film does", "1 1 1 1 1"),
            ("a film is asked", "0 0 0 0"), ("a film is made", "0 0"), ("every object's", "0 0 0 0 0"),
            ("the others do", "1 0"), ("and the search", "1"), ("no stand-in", "0"), ("a class", "0 0"),
-           ("nothing", "0")))
+           ("nothing", "0"), ("a run loop takes", "1 1 1 1 1 1 1 0 0 0 0 0 0")))
+    check("a perform for a run loop stays on the thread that asks, whichever way it is sent",
+          [src.count("if (![NSThread isMainThread] && !insideOwnDrawCallback() && !aRunLoopIsToTakeIt(%s) &&\n"
+                     "        (mainThreadOnlyReceiver(receiver) ||" % name) for name in ("sel_name", "sel_getName(sel)")],
+          [1, 1])
     check("on every send path",
           (src.count("mainThreadOnlyStandInSend(receiver, sel_getName(sel))"),
            src.count("mainThreadOnlyStandInSend(receiver, sel_name)")), (1, 2))

@@ -66,6 +66,16 @@ declined -- from then the names wait two seconds like any callback, until
 the main thread next has the turn. `IOS32_ONCE_PERFORM_WAITS=0` records
 none; `m32run --onceperform` drives it.
 
+A perform is asked for on the thread that asks, whoever is to do it. What a
+guest's thread sends to a view or a view controller is made on the main
+thread, at the next place the main thread can be stopped at; but a perform
+that a run loop or a new thread is to take, and the taking back of one
+(`aRunLoopIsToTakeIt`), touches nothing of UIKit's and is not such a send.
+Made on the main thread, one that waits was done there and then, in the
+middle of whatever the main thread was doing. A game's thread asks its GL
+view for each frame so, the view draws under a lock, and the main thread,
+laying that view out under the same lock, waited for itself for good.
+
 The contexts callbacks take come out of a pool of eight
 (`kMaxAdoptedContexts`), kept apart from the sixty-four slots of the guest's
 own threads so that neither starves the other. A callback that finds all

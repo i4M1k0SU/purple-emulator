@@ -194,6 +194,23 @@ static bool mainThreadOnlyNibSend(id receiver, const char* sel) {
            classDescendsFrom(cls, bundle ? [NSBundle class] : [UINib class]);
 }
 
+// Not one of the sends above, whoever gets it: a perform that a run loop or a new
+// thread is to take, and the taking back of one. Nothing of UIKit's is touched as it
+// is asked for, and from which thread it is asked is part of what it says.
+//
+// Carried to the main thread and made there, one that waits until it is done was done
+// on the spot, wherever the main thread had got to. A game asks for every frame so,
+// from a thread that waits for it, and its view draws under a lock; the main thread was
+// laying that view out, under the same lock, and never came to the end of either. On a
+// device the frame waits for the main run loop.
+static bool aRunLoopIsToTakeIt(const char* name) {
+    if (!name || (*name != 'p' && *name != 'c')) return false;
+    for (const char* asks : {"performSelectorOnMainThread:", "performSelector:onThread:", "performSelectorInBackground:",
+                             "performSelector:withObject:afterDelay:", "cancelPreviousPerformRequestsWithTarget:"})
+        if (strncmp(name, asks, strlen(asks)) == 0) return true;
+    return false;
+}
+
 // And what this side's stand-ins do that are no views and put views up all the
 // same: a film's player, a popover, a search display. Sent from a thread of the
 // guest's, one got as far as UIKit let it and was sent again whole on the main
