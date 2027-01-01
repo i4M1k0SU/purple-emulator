@@ -543,6 +543,11 @@ void setGuestWindowShownHook(void (*hook)(void* window));
 // shown. See onGuestControllerViewInItsWindow.
 void setGuestControllerViewInWindowHook(void (*hook)(void* window, void* controller));
 
+// Called on the main thread as the guest has taken a view straight in one of its windows, or the
+// view of its root, out of it: the controller of another may be the one left in it. See
+// lookWhoIsLeftInTheWindow.
+void setGuestViewTakenOutHook(void (*hook)(void* window));
+
 // Called on the main thread, on a turn of the main queue after the guest has
 // framed one of its windows, turned a view straight in one or added a view
 // to one, where that has changed whether the window is kept upright (see
@@ -967,6 +972,18 @@ bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk);
 // --left-upright.
 bool aLaterControllersViewIsLeftUpright(double linked_sdk, bool one_was_turned, bool on_its_own,
                                         bool accepts_a_landscape);
+
+// Which way an app linked before iOS 6 is turned for the controller whose view is the one left
+// in its window, after the launch: a UIInterfaceOrientation, or 0 for no turn. `shown` is the way
+// the app is shown, 1 for one whose window the launcher turns; `held` how the host is held, which
+// decides between two it accepts; `accepts` the orientations its
+// -shouldAutorotateToInterfaceOrientation: takes, as a mask; and `turned_for_one` whether the app
+// is in landscape by a turn of this kind, which is taken back for a controller that is upright
+// alone. Of an app that was in landscape from its launch such a controller's view is left upright
+// (aLaterControllersViewIsLeftUpright). IOS32_TURN_FOR_A_LATER_ONE=0 turns for none. See
+// docs/uikit.md, "An app turned for a later controller", and m32run --later-turn.
+int turnForALaterController(double linked_sdk, int shown, int held, unsigned accepts,
+                            bool turned_for_one);
 
 // A rectangle -- or, of no size, a point -- of the upright window such a guest
 // knows, `upright_w` by `upright_h`, where it lies in the landscape window it

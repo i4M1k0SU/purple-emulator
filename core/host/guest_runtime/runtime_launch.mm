@@ -802,6 +802,7 @@
     setGuestChromeHook(onGuestChrome);
     setGuestWindowShownHook(onGuestWindowShown);
     setGuestControllerViewInWindowHook(onGuestControllerViewInItsWindow);
+    setGuestViewTakenOutHook([](void*) { lookWhoIsLeftInTheWindow(); });
     setGuestUprightWindowHook(onGuestUprightWindow);
     setGuestRootLetGoHook(onGuestRootLetGo);
     setGuestExitedHook(onGuestExited);

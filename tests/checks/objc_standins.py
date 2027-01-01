@@ -4996,6 +4996,9 @@ struct ObjCBridge {
 };
 static double guestLinkedSdkTold() { return 4.3; }
 static void Ios32AGuestTurnsAView(PlainWindow* w) { g_placed += w != nil; }
+static int g_told_of;
+static void tellOfIt(void* window) { g_told_of += window != nullptr; }
+static void (*g_view_taken_out_hook)(void* window) = tellOfIt;
 //@@RULE@@
 }  // namespace ios32
 using namespace ios32;
@@ -5089,9 +5092,9 @@ int main() {
         [straight addSubview:deep];
         [straight addSubview:turned];
         auto taken = ^(const char* what, UIView* v, const char* sel) {
-            g_placed = 0;
+            g_placed = g_told_of = 0;
             { GuestMovesARoot m(*b, v, sel, nil); }
-            printf("%s: window placed %d\n", what, g_placed);
+            printf("%s: window placed %d, looked through %d\n", what, g_placed, g_told_of);
         };
         taken("a turned view goes", turned, "removeFromSuperview");
         taken("one straight in the window goes", straight, "removeFromSuperview");
@@ -5136,11 +5139,13 @@ def check_the_view_a_page_went_over_comes_back_turned() -> None:
           [level, level, f"{turned}, window placed 1", turned, level])
     check("...and what the guest made of it meanwhile stands",
           said.get("the guest's meanwhile, gone"), level)
-    check("a window is placed again as the guest takes out a view that may have decided its turn",
+    check("a window is placed again as the guest takes out a view that may have decided its turn, and looked"
+          " through for who is left in it as one goes that was straight in it",
           [said.get(k) for k in ("a turned view goes", "one straight in the window goes", "a level one deeper in it goes",
                                  "another send to the turned one", "one of a window of the launcher's goes",
                                  "one in no window goes")],
-          ["window placed 1"] * 2 + ["window placed 0"] * 4)
+          ["window placed 1, looked through 0", "window placed 1, looked through 1"]
+          + ["window placed 0, looked through 0"] * 4)
 
 
 @tier("anywhere")
@@ -12084,6 +12089,16 @@ int main() {
         ask("no stand-in", sound, {"play"});
         ask("a class", [Ios32MoviePlayer class], {"play", "alloc"});
         ask("nothing", nil, {"play"});
+        printf("a run loop takes:");
+        for (const char* name : {"performSelectorOnMainThread:withObject:waitUntilDone:",
+                                 "performSelectorOnMainThread:withObject:waitUntilDone:modes:",
+                                 "performSelector:onThread:withObject:waitUntilDone:",
+                                 "performSelectorInBackground:withObject:", "performSelector:withObject:afterDelay:",
+                                 "performSelector:withObject:afterDelay:inModes:",
+                                 "cancelPreviousPerformRequestsWithTarget:selector:object:", "performSelector:",
+                                 "performSelector:withObject:", "performBatchUpdates:completion:", "setHidden:", "center"})
+            printf(" %d", aRunLoopIsToTakeIt(name));
+        printf(" %d\n", aRunLoopIsToTakeIt(nullptr));
     }
     return 0;
 }
@@ -12099,17 +12114,27 @@ def check_a_stand_in_that_puts_views_up_is_sent_to_on_the_main_thread() -> None:
     filled it, and found it made the second time: an opening film was its subtitles over black. So what the
     stand-ins do that are no views is carried over before it begins. What reads a number is not, and neither is
     the making of one.
+
+    And a perform for a run loop is asked for where the guest asks for it, of a view too. A game's thread
+    asks for each frame with one that waits; carried over, it was done in the middle of the view's layout,
+    which held the lock the frame is drawn under.
     """
     print("\nwhat a guest's thread asks of a film's player, a popover or a search display is done on the main thread")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    cut = _part(src, "static bool mainThreadOnlyStandInSend(id receiver, const char* name) {") + "\n}\n"
+    cut = "".join(_part(src, head) + "\n}\n"
+                  for head in ("static bool aRunLoopIsToTakeIt(const char* name) {",
+                               "static bool mainThreadOnlyStandInSend(id receiver, const char* name) {"))
     error, said = _catalyst_run(_STAND_IN_SENDS_DRIVER.replace("@@CUT@@", cut), "stand_in_sends")
     check("the rule builds and runs", error, "")
     check("everything it does, the reading of a number and the making of one left where they are", said,
           (("a film does", "1 1 1 1 1"), ("the guest's kind of film does", "1 1 1 1 1"),
            ("a film is asked", "0 0 0 0"), ("a film is made", "0 0"), ("every object's", "0 0 0 0 0"),
            ("the others do", "1 0"), ("and the search", "1"), ("no stand-in", "0"), ("a class", "0 0"),
-           ("nothing", "0")))
+           ("nothing", "0"), ("a run loop takes", "1 1 1 1 1 1 1 0 0 0 0 0 0")))
+    check("a perform for a run loop stays on the thread that asks, whichever way it is sent",
+          [src.count("if (![NSThread isMainThread] && !insideOwnDrawCallback() && !aRunLoopIsToTakeIt(%s) &&\n"
+                     "        (mainThreadOnlyReceiver(receiver) ||" % name) for name in ("sel_name", "sel_getName(sel)")],
+          [1, 1])
     check("on every send path",
           (src.count("mainThreadOnlyStandInSend(receiver, sel_getName(sel))"),
            src.count("mainThreadOnlyStandInSend(receiver, sel_name)")), (1, 2))
@@ -17887,6 +17912,71 @@ def check_a_later_controllers_view_is_left_upright() -> None:
           (True,) * 4)
     check("docs/debugging.md has the switch",
           "- `IOS32_LATER_CONTROLLER_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
+@tier("mac")
+def check_an_app_is_turned_for_the_controller_left_in_its_window() -> None:
+    """A game with its menus upright and its play in landscape is turned as the play comes.
+
+    The view of the play's controller, which takes the landscapes alone, went into the window in the place
+    of the menus', whose controllers take portrait alone. The game does nothing for the turn itself. It was
+    drawn the long side across in the upright window, a third of it off the screen, or upright on its side.
+    """
+    print("\nan app is turned for the controller whose view is the one left in its window")
+    # <sdk>/<shown>/<held>/<accepts>/<whether it is in landscape for one of these>
+    asked = {
+        "3.1/1/1/34/began": "3",      # the play, over menus that are upright alone
+        "0/1/1/34/began": "3",
+        "5.1/1/4/34/began": "4",      # the landscape the host is held in, where it takes that one
+        "4.0/1/4/3/began": "3",
+        "4.0/1/1/4/began": "4",
+        "6.0/1/1/34/began": "0",      # from iOS 6 UIKit turned nothing in a window without a root
+        "4.0/1/1/1234/began": "0",    # one that takes the way the app is shown
+        "4.0/3/3/34/turned": "0",
+        "4.0/1/1/-/began": "0",       # one that takes none
+        "4.0/1/1/2/began": "0",
+        "4.0/3/3/1/turned": "1",      # the menus again
+        "4.0/4/4/12/turned": "1",
+        "4.0/3/3/1/began": "0",       # an app in landscape from its launch keeps it: the view is left upright
+        "4.0/3/3/4/began": "4",       # the other landscape alone
+        "4.0/0/1/34/began": "0",
+        "4.0/3/3/-/turned": "0",
+        "4.0/3/3/2/turned": "0",      # upside down is no orientation an app is turned to
+        "4.0/3/1/14/began": "4",      # held upright, which says nothing of which landscape
+    }
+    for env, want in ((None, list(asked.values())), ("0", ["0"] * len(asked))):
+        r = subprocess.run([str(M32RUN), "--later-turn", *asked], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, **({"IOS32_TURN_FOR_A_LATER_ONE": env} if env else {})))
+        check("m32run --later-turn" + (", with IOS32_TURN_FOR_A_LATER_ONE=0" if env else ""),
+              [line.split("\t")[1] for line in r.stdout.splitlines()], want)
+    rotation = read_source("core/host/guest_runtime/runtime_rotation.mm")
+    look = _part(rotation, "static void turnForTheControllerLeftInTheWindow() {")
+    check("it is the window's first now, of a root the app did not set, and no view the app turns itself",
+          _in_order_text(look, "guestTopController(&w, &root, &adopted);", "if (!vc || vc != root || !adopted",
+                         "vc.viewIfLoaded.window != w", "ios32::turnForALaterController(",
+                         "guestGLViewBesideTheController(vc) || guestViewRefusingTheTurn(vc)",
+                         "turnWithTheDevice(to, shown, g_session_number, 8);", "g_device_set_handler(to);"), True)
+    check("...the first whose view is there, where the launcher's root has gone",
+          "if (*adopted && !r.viewIfLoaded.window && ios32::guestLinkedSdkTold() < 6.0)\n"
+          "                if (void* const next = g_session->bridge->firstControllerIn((__bridge void*)w))"
+          in _part(rotation, "static UIViewController* guestTopController("), True)
+    check("...and an app so turned no longer has its window turned for what it says of the bar",
+          "if (g_turned_for_a_later_one && g_turned_for_a_later_one == g_session_number) return NO;"
+          in _part(rotation, "+ (BOOL)guestTurnsItself {"), True)
+    runtime = read_source("core/host/guest_runtime.mm")
+    check("looked at as a controller's view goes in and as a view is taken out",
+          ("    lookWhoIsLeftInTheWindow();\n" in _part(runtime, "static void onGuestControllerViewInItsWindow("
+                                                       "void* window_ptr, void* controller_ptr) {"),
+           "setGuestViewTakenOutHook([](void*) { lookWhoIsLeftInTheWindow(); });"
+           in read_source("core/host/guest_runtime/runtime_launch.mm"),
+           "if (left) g_view_taken_out_hook((void*)left);"
+           in read_source("core/src/bridge/objc_bridge/trampoline_helpers.mm")), (True,) * 3)
+    chrome = (ROOT / "ios32" / "GuestChrome.swift").read_text()
+    check("what is turned as the window's furniture is not the view of a controller left in it",
+          "let roots = w.rootViewController?.viewIfLoaded.flatMap { $0.isDescendant(of: w) ? $0 : nil }\n"
+          "        let root = roots ?? asTheyCame(w.subviews)" in chrome, True)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_TURN_FOR_A_LATER_ONE=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
 
 
 # The part that says what a controller answers, whole, with a window of plain

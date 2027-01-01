@@ -196,6 +196,9 @@
     // aspect ratio inverted. See guestScreen, which decides this by the app's
     // own SDK the way iOS decides it by link time.
     if (screenFollowsOrientation()) return NO;
+    // Nor one that is being turned for a controller whose view is the one left in its window,
+    // whatever it has said of the bar: see turnForTheControllerLeftInTheWindow.
+    if (g_turned_for_a_later_one && g_turned_for_a_later_one == g_session_number) return NO;
     // Every landscape guest turns itself, because in its day there was no other
     // way to be landscape: UIScreen answered 320x480 to everyone (see
     // guestScreen) and UIKit did not rotate an app that had not asked to be
@@ -1391,10 +1394,15 @@ static UIViewController* guestTopController(UIWindow** in, UIViewController** ro
     *adopted = false;
     for (UIWindow* w in [Ios32Runtime guestWindows]) {
         if (UIViewController* r = w.rootViewController) {
-            *root = r;
             *in = w;
             *adopted = ios32::isARootTheLauncherAdopted((__bridge const void*)w,
                                                         (__bridge const void*)r);
+            // One the launcher adopted is the window's for as long as its view is there, in an
+            // app from before iOS 6: after it UIKit went by the next one's.
+            if (*adopted && !r.viewIfLoaded.window && ios32::guestLinkedSdkTold() < 6.0)
+                if (void* const next = g_session->bridge->firstControllerIn((__bridge void*)w))
+                    r = (__bridge UIViewController*)next;
+            *root = r;
             break;
         }
         if (void* const first = g_session->bridge->firstControllerIn((__bridge void*)w)) {
@@ -1976,6 +1984,64 @@ bool onGuestSetsItsDevice(int device) {
                                                             object:[UIDevice currentDevice]];
     return true;
 }
+}
+
+// The view of a controller is left alone in the window of an app from before iOS 6, as it was put
+// in with no other there or as the other was taken out, and its controller refuses the way the
+// app is shown: the app is turned to the way it accepts. UIKit turned the first controller's view
+// in a window, and the next one's after that was gone. A game with its menus upright and its play
+// in landscape does nothing of its own for the turn; the person held the phone so.
+static void turnForTheControllerLeftInTheWindow() {
+    ObjCBridge* const b = g_session ? g_session->bridge : nullptr;
+    if (!b || b->isShutDown() || !g_following_the_device || !ios32::rotatesAfterLaunch()) return;
+    if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
+    UIWindow* w = nil;
+    UIViewController* root = nil;
+    bool adopted = false;
+    UIViewController* const vc = guestTopController(&w, &root, &adopted);
+    // A root the app set is UIKit's own to turn, and a page over it another matter.
+    if (!vc || vc != root || !adopted || w.hidden || vc.viewIfLoaded.window != w ||
+        !theGuestAnswersForItsTurn(b, vc))
+        return;
+    const int told = ios32::hostInterfaceOrientation();
+    const int shown = screenFollowsOrientation() ? told : UIInterfaceOrientationPortrait;
+    ios32::TurnRule r;
+    UIViewController* asked = nil;
+    const bool turned_for_one = g_turned_for_a_later_one == g_session_number;
+    // The question is put to it as to any top controller; what else the rule goes by is not read.
+    const uint64_t was = g_turned_for_a_later_one;
+    g_turned_for_a_later_one = g_session_number;
+    const bool answered = turnRuleNow(told, &r, &asked);
+    g_turned_for_a_later_one = was;
+    if (!answered || asked != vc) return;
+    const int to = ios32::turnForALaterController(r.sdk, shown, ios32::sceneInterfaceOrientation(),
+                                                  r.accepts, turned_for_one);
+    if (!to) return;
+    const bool wide = to != UIInterfaceOrientationPortrait;
+    if (wide && (guestGLViewBesideTheController(vc) || guestViewRefusingTheTurn(vc))) return;
+    logf("ios32: %s's view is the one left in the window and it accepts 0x%x, shown %d: the app is "
+         "turned to %d for it, as UIKit turned the next one's view once the first was gone",
+         object_getClassName(vc), r.accepts, shown, to);
+    g_turned_for_a_later_one = g_session_number;
+    g_turned_by_the_guest = to;
+    g_follow.valid = false;
+    const uint64_t turns = ios32::turnsOfTheGuestSoFar();
+    turnWithTheDevice(to, shown, g_session_number, 8);
+    if (ios32::turnsOfTheGuestSoFar() == turns) return;
+    if (!wide) g_turned_for_a_later_one = 0;
+    if (g_device_set_handler) g_device_set_handler(to);
+}
+
+// On a turn of its own, as on the device: what the app does in the same breath is done by then.
+static void lookWhoIsLeftInTheWindow() {
+    static bool looks = false;
+    if (looks || !g_session || !g_following_the_device || !(ios32::guestLinkedSdkTold() < 6.0)) return;
+    looks = true;
+    const uint64_t session = g_session_number;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        looks = false;
+        if (g_session && g_session_number == session) turnForTheControllerLeftInTheWindow();
+    });
 }
 
 + (void)turnWithTheDeviceAtTheLaunch {

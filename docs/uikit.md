@@ -2383,6 +2383,39 @@ A game puts its GL view's controller in, one with its pages after it, and brings
 the GL view to the front. Chosen by where the views lay, the root was the pages'
 controller, which refuses the landscape, and the game was played on its side.
 
+## An app turned for a later controller
+
+A game can keep its menus on controllers that take portrait alone, and play on one
+that takes the landscapes alone. Each view goes straight into the window in the place of
+the one before it, and the game says nothing of a turn, or sets the status bar and no
+more; it neither turns the view nor listens to the device. Two releases of one such game
+were drawn wrong here: the play lay in the upright window 480 points wide, with a third
+of it off the screen, or upright and on its side.
+
+An iPhone 5 (`tools/devprobe/cases/fw_next_controller.m`, in a bundle linked against 4.3)
+turns nothing there either. Once the first view a window was given has gone, its UIKit, that
+of iOS 9, no longer turns the window's content at all: not with the device held on its side
+as the next view goes in, not with the device turned after it, and not for a controller that
+takes every orientation. The game shipped twice for iOS 3 and 4, so the UIKit it was made with
+did turn the play; that is followed, and not the later one.
+
+So in an app linked before iOS 6, and after its launch, the controller whose view is the
+first among those in the window now is looked at, on the next turn of the run loop, whenever a
+controller's view goes in or a view is taken out. Where it refuses the way the app is shown
+and takes a landscape, the app is turned to that one, as if the person had turned the device
+(`turnForTheControllerLeftInTheWindow`, `ios32::turnForALaterController`): the guest has the
+landscape screen, its windows are laid out again, the controllers are told, and the host is
+turned. When a controller that takes portrait alone follows, it is turned back. An app that was
+in landscape from its launch is not: the view of such a controller is left upright in it, as
+above.
+
+Not for a root the app set itself, which UIKit turns; and not where the app turns its own
+world: a GL view of the window's own beside the controller, or a view that refuses the turn.
+
+The root the launcher gave such a window stays the first controller for as long as it is
+alive, though its view has gone. Who is asked about a turn, and whose view is turned in the
+window, go by the views that are there.
+
 ## One view given to two controllers
 
 Before iOS 6 an app could give a view to one controller and then to another, a

@@ -1037,6 +1037,7 @@ struct GuestMovesARoot {
     ObjCBridge& b;
     UIViewController* moved = nil;
     UIViewController* leaving = nil;
+    UIWindow* left = nil;
     bool kept_back = false, outer = false;
     GuestMovesARoot(ObjCBridge& bridge, id receiver, const char* sel, id given) : b(bridge) {
         if (!sel || (strcmp(sel, "setRootViewController:") != 0 && strcmp(sel, "removeFromSuperview") != 0) ||
@@ -1065,8 +1066,9 @@ struct GuestMovesARoot {
                 std::find(ours.begin(), ours.end(), (void*)w) != ours.end())
                 Ios32AGuestTurnsAView(w);
             UIViewController* const c = w.rootViewController;
-            if (!c || w.hidden || v.superview == w || !c.isViewLoaded || c.view != v || c.presentedViewController)
-                return;
+            const bool roots = c && c.isViewLoaded && c.view == v;
+            if (g_view_taken_out_hook && w && (v.superview == w || roots)) left = [w retain];
+            if (!roots || w.hidden || v.superview == w || c.presentedViewController) return;
             leaving = [c retain];
             b.forgetWhoWent();
         }
@@ -1078,8 +1080,10 @@ struct GuestMovesARoot {
             [leaving beginAppearanceTransition:NO animated:NO];
             [leaving endAppearanceTransition];
         }
+        if (left) g_view_taken_out_hook((void*)left);
         [moved release];
         [leaving release];
+        [left release];
     }
 };
 #endif

@@ -5481,7 +5481,7 @@ def check_the_first_controller_put_in_is_the_windows() -> None:
                      "if (!came) came = ++controllers_came_;", "if (inserted) return;",
                      "g_controller_view_in_window_hook(receiver, (void*)controller);"),
            _in_order(bridge[bridge.index("struct GuestMovesARoot {"):], 'strcmp(sel, "removeFromSuperview") != 0',
-                     "b.aViewIsTakenOut((void*)v);", "if (!c || w.hidden")), (True, True))
+                     "b.aViewIsTakenOut((void*)v);", "if (!roots || w.hidden")), (True, True))
 
 
 @tier("anywhere")
