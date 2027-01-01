@@ -5551,7 +5551,7 @@ def check_a_gl_view_beside_its_controller_turns_itself() -> None:
     chrome = read_source("ios32/GuestChrome.swift")
     check("...and turned furniture counts only when nothing unturned is drawn with GL",
           ("!w.subviews.contains { drawsUnturned($0) }" in chrome,
-           "w.subviews.contains { turnedFurniture.contains($0) && !($0 is UIImageView) } &&" in chrome,
+           "turnedFurniture.contains($0) && Ios32Runtime.turnOfOurs(on: $0) != 0 && !($0 is UIImageView)" in chrome,
            "if turnedFurniture.contains(v) || !v.transform.isIdentity { return false }" in chrome,
            "if v.layer is CAMetalLayer || v.layer is CAEAGLLayer { return true }" in chrome),
           (True, True, True, True))
@@ -6932,6 +6932,7 @@ enum Ios32Runtime {
 
 @MainActor func run() {
     let w = UIView(), kept = UIView(), other = UIView()
+    var said = false
     kept.bounds = CGRect(x: 0, y: 0, width: 320, height: 568)
     other.bounds = kept.bounds
     other.transform = CGAffineTransform(rotationAngle: .pi / 2)
@@ -6965,6 +6966,18 @@ enum Ios32Runtime {
     asked("with a transform of the guest's", 3)
     asked("...and upright", 1, across: false)
     print("as it was | \(kept.transform == CGAffineTransform(scaleX: 2, y: 3))")
+    // Taken out by the app, which takes the turn off it, and put back: as it was, and turned by the
+    // app itself to fill the upright window, which is level here.
+    kept.transform = .identity
+    asked("once more", 4, first: true)
+    for level in [false, true, false] {
+        kept.transform = .identity
+        Ios32Runtime.setTurnOfOurs(0, on: kept)
+        kept.center = level ? CGPoint(x: 284, y: 160) : CGPoint(x: 160, y: 284)
+        kept.layer.setValue(level ? true : nil, forKey: "ios32TurnUndone")
+        asked(level ? "put back level" : said ? "put back after that" : "put back", 4)
+        said = true
+    }
     print("another view of the window | \(Landscape(uikitsTurn: other.transform)?.rawValue ?? 0)")
 }
 MainActor.assumeIsolated { run() }
@@ -7002,6 +7015,9 @@ def check_what_a_window_kept_stays_where_it_was_on_the_glass() -> None:
           [said.get(k) for k in ("with a transform of the guest's", "...and upright", "as it was")],
           ["0 -2 at 304,160", "2 0 at 160,304", "true"])
     check("...and so is a view the window did not keep", said.get("another view of the window"), "3")
+    check("one the app took out and put back as it was is turned again, and one it turned itself is no more one of them",
+          [said.get(k) for k in ("put back", "put back level", "put back after that")],
+          [left, "1 0 at 284,160", "1 0 at 160,284"])
     settle = _swift_member(chrome, "    static func settleGuestWindows(")
     check("asked as the windows settle, once they have their places",
           _in_order(settle, "place(", "keepFurnitureToTheGlass(w)", "Ios32Runtime.settleViewsLeftUpright(in: w)"), True)

@@ -564,13 +564,8 @@
             // selector finds the same body, and an alias per body would spend
             // the trap reserve on an SDK that asks of every method it can see.
             Method m = answer ? nullptr : class_getInstanceMethod(target, gm_sel);
-            const bool exchanged =
-                m && std::any_of(host_exchanges_.begin(), host_exchanges_.end(),
-                                 [&](const std::pair<const void*, const void*>& x) {
-                                     return x.first == (const void*)m ||
-                                            x.second == (const void*)m;
-                                 });
-            if (!exchanged) m = nullptr;
+            const auto was = body_before_.find((const void*)m);
+            if (was == body_before_.end()) m = nullptr;
             const IMP cur = m ? method_getImplementation(m) : nullptr;
             const char* types = m ? method_getTypeEncoding(m) : nullptr;
             if (cur && cur != (IMP)_objc_msgForward && types && *types) {
@@ -585,8 +580,11 @@
                 const std::string* body = exchangedBody((const void*)holder, (const void*)gm_sel);
                 const char* const alias =
                     body ? body->c_str()
-                         : bodyAlias((const void*)holder, (const void*)gm_sel, (const void*)cur, types);
-                if (alias) answer = trapForAlias(alias, types);
+                         : bodyAlias((const void*)holder, was->second.sel, (const void*)cur, types);
+                if (alias) {
+                    aliasWhereTheBodyWas((const void*)m, (const void*)holder, alias);
+                    answer = trapForAlias(alias, types);
+                }
             }
             // And a framework's body asked of a class that a guest class below
             // it has the selector of its own on. The send trap looks the
@@ -671,50 +669,10 @@
     if (sym == "_method_exchangeImplementations") {
         auto a = (Method)opaqueFor(cpu.r[0]);
         auto b = (Method)opaqueFor(cpu.r[1]);
-        // A framework class's method the guest asked for by that class, and
-        // that the class no longer has of its own -- class_getInstanceMethod
-        // found it higher up. The guest meant that class: in its day the class
-        // owned the method. A guest can exchange -[UINavigationBar
-        // drawRect:] and -layoutSubviews with its own category methods, and
-        // UINavigationBar today inherits both from UIView, so the exchange
-        // went into UIView itself: every view drew through the guest's
-        // drawing method, the launcher's own windows among them, and the
-        // launcher's SwiftUI navigation bar called the guest's
-        // layout method from its super call, which looked up the
-        // original from the bar's class and found itself -- until the stack
-        // ran out. The method is first given to the class the guest named,
-        // with the body it inherits, and that one is exchanged; the classes
-        // around it keep theirs, as they did on the guest's phone.
-        auto localise = [&](Method m) -> Method {
-            auto owner = method_owner_.find((const void*)m);
-            if (owner == method_owner_.end()) return m;
-            const Class asked = (Class)owner->second;
-            const Class holder = (Class)methodHolder((const void*)m);
-            if (!asked || !holder || asked == holder || isSynthesisedClass((const void*)asked))
-                return m;
-            const SEL sel = method_getName(m);
-            if (!class_addMethod(asked, sel, method_getImplementation(m), method_getTypeEncoding(m)))
-                return m;
-            unsigned n = 0;
-            Method* list = class_copyMethodList(asked, &n);
-            Method own = nullptr;
-            for (unsigned i = 0; i < n && !own; ++i)
-                if (method_getName(list[i]) == sel) own = list[i];
-            free(list);
-            if (!own) return m;
-            method_owner_[(const void*)own] = (void*)asked;
-            static int said = 0;
-            if (said++ < 8) {
-                NSLog(@"ios32: %c[%s %s] is inherited from %s now; the exchange is made on "
-                      @"%s alone, as it was when the class had its own",
-                      class_isMetaClass(asked) ? '+' : '-', class_getName(asked),
-                      sel_getName(sel), class_getName(holder), class_getName(asked));
-            }
-            return own;
-        };
+        // Each on the class it was asked of: see methodOfTheClassAsked.
         if (a && b) {
-            a = localise(a);
-            b = localise(b);
+            a = (Method)methodOfTheClassAsked((const void*)a, true);
+            b = (Method)methodOfTheClassAsked((const void*)b, true);
         }
         if (a && b) {
             // What each answered with before, for the shutdown to set back:
@@ -740,6 +698,7 @@
                 on_host = on_host || !h || !isSynthesisedClass((const void*)h);
             }
             if (on_host) host_exchanges_.push_back({(const void*)a, (const void*)b});
+            noteTheBodiesMoved((const void*)a, (const void*)holders[0], (const void*)b, (const void*)holders[1]);
             // And the guest-to-guest table told, which the runtime is not.
             // A send from guest code to a method the guest wrote branches
             // straight to the guest_imps_ entry without asking libobjc, so
@@ -778,7 +737,7 @@
                     noteGuestImpSelector(key.second);
                     guest_imps_withdrawn_.insert(key);
                     guest_imp_blocks_.erase(key);
-                    nameTheBody((void*)m, (const void*)(which ? a : b), (const void*)holder);
+                    nameTheBody((void*)m, (const void*)holder);
                 }
             }
         }
@@ -810,6 +769,10 @@
             r.handled = true;
             return r;
         }
+        // What is set is set on the class the method was asked of, and is read from there from then
+        // on, where that class has the method from one above it today: see methodOfTheClassAsked.
+        if (sym == "_method_getImplementation" || (sym == "_method_setImplementation" && cpu.r[1]))
+            m = (Method)methodOfTheClassAsked((const void*)m, sym == "_method_setImplementation");
         if (sym == "_method_getDescription") {
             // struct objc_method_description is the selector and the types.
             // libobjc answers with a pointer into the method itself, which

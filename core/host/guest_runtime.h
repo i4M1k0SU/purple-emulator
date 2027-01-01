@@ -740,6 +740,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// inset back there leaves it (insetForABar in run_loop_chrome.mm). 0 for any other.
 + (CGFloat)insetForTheBarOf:(UIViewController*)controller NS_SWIFT_NAME(insetForTheBar(of:));
 
+/// Stands a guest's navigation controller's toolbar at the foot of its page again, once the
+/// bar has been given its look: whether the page goes on under it is the bar's `translucent`
+/// (foot_bars.mm). Main thread only.
++ (void)settleTheFootOf:(UINavigationController*)controller NS_SWIFT_NAME(settleTheFoot(of:));
+
 /// Asks again, of each of the running guest's windows, whether it is kept
 /// upright and turned as a whole by the launcher, and keeps the answer on the
 /// window's layer under "ios32UprightWindow", which GuestChrome.staysUpright

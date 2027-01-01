@@ -155,6 +155,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/standins_movie.mm"
 
 #include "objc_bridge/standins_small_views.mm"
+#include "objc_bridge/toolbar_items.mm"
 #include "objc_bridge/standins_search_display.mm"
 
 #include "objc_bridge/standins_webview.mm"
@@ -219,6 +220,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/trampoline_shapes_guest_methods.mm"
 
 #include "objc_bridge/call_guest.mm"
+#include "objc_bridge/foot_bars.mm"
 #include "objc_bridge/era_buttons.mm"
 #include "objc_bridge/era_text_sizes.mm"
 

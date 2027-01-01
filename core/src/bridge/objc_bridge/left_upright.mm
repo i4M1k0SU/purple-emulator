@@ -81,6 +81,10 @@ static NSString* const kTurnOfOurs = @"ios32TurnOfOurs";
 
 static int turnOfOurs(CALayer* layer) { return [[layer valueForKey:kTurnOfOurs] intValue]; }
 
+// On one of those the guest gave the landscape screen's size for a frame, which was taken for its
+// window's bounds: 1, and 2 once the guest has said its centre since. See placeAViewLeftUpright.
+static NSString* const kTakenForTheWindow = @"ios32TakenForTheWindow";
+
 // `rows` rows of a transform, `across` floats each, with a quarter turn made
 // after it. Written out, so that a turn and the one back leave nothing.
 static void turnTheRows(float* words, int rows, int across, int quarter) {
@@ -117,6 +121,31 @@ void aViewHasATurnOfOurs(void* view, int quarter) {
 #else
     (void)view;
     (void)quarter;
+#endif
+}
+// See objc_bridge.h. A library took its page out of the window before it gave it a
+// frame, a middle and a quarter turn of its own: they were given to the turned view,
+// and the page lay 80 points to the side of the screen and 80 above it.
+void aViewLeavesItsWindow(void* view, void* into) {
+#if TARGET_OS_IPHONE
+    if (!g_a_view_was_left_upright.load(std::memory_order_relaxed) || ![NSThread isMainThread]) return;
+    UIView* const v = (UIView*)view;
+    const int quarter = turnOfOurs(v.layer);
+    UIView* const w = v.superview;
+    if (!quarter || w == (UIView*)into || ![w isKindOfClass:UIWindow.class] || drawsWithGL(v)) return;
+    const CGSize in = w.bounds.size;
+    [UIView performWithoutAnimation:^{
+        v.transform = CGAffineTransformConcat(v.transform, quarterTurn(-quarter));
+        if (in.width > in.height) {
+            const UprightPlace p =
+                placeInTheUprightWindow({v.center.x, v.center.y, 0, 0}, quarter, in.height, in.width);
+            v.center = CGPointMake(p.x, p.y);
+        }
+        aViewHasATurnOfOurs(v, 0);
+    }];
+#else
+    (void)view;
+    (void)into;
 #endif
 }
 int theTurnOfOursOn(void* view) {
@@ -530,12 +559,33 @@ bool ObjCBridge::placeAViewLeftUpright(void* receiver, const char* sel, float* w
     if (!quarter) return false;
     UIView* const w = v.superview;
     if (ours) {
-        if (strcmp(sel, "setTransform:") == 0) return transformUnderATurnOfOurs(v.layer, words, 6, true);
-        if (![w isKindOfClass:UIWindow.class] || !(w.bounds.size.width > w.bounds.size.height)) return false;
+        const bool landscape = [w isKindOfClass:UIWindow.class] && w.bounds.size.width > w.bounds.size.height;
+        const int taken = [[v.layer valueForKey:kTakenForTheWindow] intValue];
+        if (strcmp(sel, "setTransform:") == 0) {
+            // Not its window's bounds after all: a page made that wide, which the guest turns a
+            // quarter to fill the upright window.
+            if (taken && landscape && fabsf(words[0]) < 1e-3f && fabsf(words[1]) > 0.5f) {
+                const CGSize in = w.bounds.size;
+                v.bounds = CGRectMake(0, 0, in.width, in.height);
+                if (taken == 1) {
+                    const UprightPlace p =
+                        placeInATurnedWindow({in.width / 2, in.height / 2, 0, 0}, ours, in.height, in.width);
+                    v.center = CGPointMake(p.x, p.y);
+                }
+                [v.layer setValue:nil forKey:kTakenForTheWindow];
+            }
+            return transformUnderATurnOfOurs(v.layer, words, 6, true);
+        }
+        if (!landscape) return false;
         // The whole of the window, by the bounds the guest read off it.
-        if (strcmp(sel, "setFrame:") == 0 && !words[0] && !words[1] &&
-            fabs(words[2] - w.bounds.size.width) < 0.5 && fabs(words[3] - w.bounds.size.height) < 0.5)
-            std::swap(words[2], words[3]);
+        if (strcmp(sel, "setFrame:") == 0) {
+            const bool whole = !words[0] && !words[1] && fabs(words[2] - w.bounds.size.width) < 0.5 &&
+                               fabs(words[3] - w.bounds.size.height) < 0.5;
+            if (whole) std::swap(words[2], words[3]);
+            [v.layer setValue:whole ? @1 : nil forKey:kTakenForTheWindow];
+        } else if (taken) {
+            [v.layer setValue:@2 forKey:kTakenForTheWindow];
+        }
     }
     if (![w isKindOfClass:UIWindow.class] || !(w.bounds.size.width > w.bounds.size.height)) {
         [v.layer setValue:nil forKey:kLeftUpright];

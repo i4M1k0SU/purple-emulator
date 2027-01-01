@@ -1084,6 +1084,8 @@ private:
     // otherwise record its own closure as the thing to put back.
     void noteDisplaced(const void* cls, const void* sel, void* was);
     void* methodHolder(const void* method) const;
+    // The method to change, or to read, where the guest changes `m`: see its definition.
+    const void* methodOfTheClassAsked(const void* m, bool give);
     bool inGuestClassData(uint32_t addr) const;
     // Whether a guest address lies in a section of that name in any image.
     bool inGuestSection(uint32_t addr, const char* name) const;
@@ -1173,15 +1175,18 @@ private:
                                           const char* enc);
     // What an exchange of two methods of other widths needs on either side.
     void standAsDeclared(void* method, const void* holder, const void* trampoline);
-    void nameTheBody(void* method, const void* other, const void* holder);
+    void nameTheBody(void* method, const void* holder);
     static const char* bodyAlias(const void* holder, const void* sel, const void* body,
                                  const char* types);
+    // A Method the guest exchanged -> the types, the name and the class its body had before the
+    // guest's exchanges moved it there: the framework's, where the body is.
+    struct BodyBefore { const char* types; const void* sel; const void* cls; };
+    std::unordered_map<const void*, BodyBefore> body_before_;
+    void noteTheBodiesMoved(const void* a, const void* class_of_a, const void* b, const void* class_of_b);
+    void aliasWhereTheBodyWas(const void* method, const void* holder, const char* alias);
     uint32_t trapForAlias(const std::string& alias, const char* types);
     // (class, selector) -> the name exchangedBody answers.
     std::map<std::pair<const void*, const void*>, std::string> exchanged_bodies_;
-    // A framework's body an exchange moved -> the types and the name of the
-    // method it was first seen on, which is the framework's.
-    std::unordered_map<const void*, std::pair<const char*, const void*>> body_declared_;
     // The Methods standAsDeclared gave another trampoline: how many of
     // host_exchanges_ there were by then, the Method, and what it held. Put
     // back at shutdown before the exchange of that number is undone.

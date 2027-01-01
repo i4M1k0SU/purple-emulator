@@ -1999,6 +1999,10 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
     return ios32::insetKeptForABar((const void*)controller);
 }
 
++ (void)settleTheFootOf:(UINavigationController*)controller {
+    ios32::settleTheFootOfAPage((const void*)controller);
+}
+
 + (CGSize)turnedBoundsOfView:(UIView*)view inWindow:(UIWindow*)window {
     if (!view || !window) return CGSizeZero;
     static const bool off = [] {

@@ -1741,6 +1741,8 @@ size_t ObjCBridge::releaseHandles() {
     decltype(guest_imp_blocks_)().swap(guest_imp_blocks_);
     decltype(sel_cache_)().swap(sel_cache_);
     decltype(method_owner_)().swap(method_owner_);
+    decltype(methods_given_)().swap(methods_given_);
+    decltype(body_before_)().swap(body_before_);
     // And the rest of what the session wrote down about the guest's image, on
     // the same terms: the address each selector name and C string was
     // interned at, the class each guest class_t became and the guest class

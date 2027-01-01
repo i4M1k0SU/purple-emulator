@@ -559,24 +559,24 @@ void ObjCBridge::standAsDeclared(void* method, const void* holder, const void* t
     method_setImplementation(m, (IMP)kept->code);
 }
 
-void ObjCBridge::nameTheBody(void* method, const void* other, const void* holder) {
-    const Method m = (Method)method, o = (Method)other;
+void ObjCBridge::nameTheBody(void* method, const void* holder) {
+    const Method m = (Method)method;
     const std::pair<const void*, const void*> key{holder, (const void*)method_getName(m)};
     exchanged_bodies_.erase(key);
     const IMP body = method_getImplementation(m);
     if (!body || body == (IMP)_objc_msgForward || handsOutHostTypes()) return;
-    // By the first name the body was seen under, which is the framework's: a
-    // second exchange moves it on from a name of the guest's.
-    const auto [declared, first] = body_declared_.try_emplace(
-        (const void*)body, method_getTypeEncoding(o), (const void*)method_getName(o));
-    (void)first;
-    const char* const types = declared->second.first;
+    // By the name the body had before the guest's exchanges, which is the framework's.
+    const auto was = body_before_.find((const void*)method);
+    if (was == body_before_.end()) return;
+    const char* const types = was->second.types;
     const char* const here = method_getTypeEncoding(m);
-    if (!types || !*types || !here || (const void*)method_getName(m) == declared->second.second ||
+    if (!types || !*types || !here || (const void*)method_getName(m) == was->second.sel ||
         sameTypes(encodedTypes(types), encodedTypes(here)))
         return;
-    const char* const alias = bodyAlias(holder, declared->second.second, (const void*)body, types);
-    if (alias) exchanged_bodies_[key] = alias;
+    const char* const alias = bodyAlias(holder, was->second.sel, (const void*)body, types);
+    if (!alias) return;
+    exchanged_bodies_[key] = alias;
+    aliasWhereTheBodyWas((const void*)method, holder, alias);
 }
 
 const std::string* ObjCBridge::exchangedBody(const void* cls, const void* sel) const {
@@ -587,6 +587,33 @@ const std::string* ObjCBridge::exchangedBody(const void* cls, const void* sel) c
         if (guest_imps_.count({(const void*)c, sel})) return nullptr;
     }
     return nullptr;
+}
+
+// An alias is a name the guest sends, so the class of whatever it sends it to must have it. An
+// exchange can put a framework's body on a class that has nothing to do with the one it is for. A
+// library of analytics exchanged -[UIViewController viewDidAppear:] with a method of a class of its
+// own, took the body from there, and added it to UIViewController under the method's name: every
+// controller was sent an alias that only the library's class had. So the class the body was on has
+// the alias too.
+void ObjCBridge::aliasWhereTheBodyWas(const void* method, const void* holder, const char* alias) {
+    const auto was = body_before_.find(method);
+    if (was == body_before_.end() || !was->second.cls || was->second.cls == holder) return;
+    class_replaceMethod((Class)was->second.cls, sel_registerName(alias),
+                        method_getImplementation((Method)method), was->second.types);
+}
+
+// By the Method, not by the body: one body can be that of many methods, as an empty one is.
+void ObjCBridge::noteTheBodiesMoved(const void* a, const void* class_of_a, const void* b,
+                                    const void* class_of_b) {
+    const auto before = [&](const void* m, const void* cls) {
+        const auto moved = body_before_.find(m);
+        return moved != body_before_.end()
+                   ? moved->second
+                   : BodyBefore{method_getTypeEncoding((Method)m), (const void*)method_getName((Method)m), cls};
+    };
+    const BodyBefore of_a = before(a, class_of_a), of_b = before(b, class_of_b);
+    body_before_[a] = of_b;
+    body_before_[b] = of_a;
 }
 
 // A selector of its own, on `holder`, for one implementation of `sel`: what the

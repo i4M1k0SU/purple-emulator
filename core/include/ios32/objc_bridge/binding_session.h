@@ -907,6 +907,9 @@
     uint32_t methodHandle(const void* m, void* cls, bool class_method);
     // Which class each Method token above was handed out for.
     std::unordered_map<const void*, void*> method_owner_;
+    // The method of its own a class was given before the guest changed the one it takes from above,
+    // by the class and the selector: see methodOfTheClassAsked.
+    std::map<std::pair<const void*, const void*>, const void*> methods_given_;
     const void* opaqueFor(uint32_t token) const;
     // Guest-resident copy of an NSData's storage. A pointer into a native
     // object is the one shape of return value the marshaller can neither pass

@@ -5110,8 +5110,7 @@ def check_an_alias_is_classified_as_the_selector_it_stands_for() -> None:
           blocks.index("if (const char* real = selectorAnAliasStandsFor(sel)) sel = real;")
           < min(blocks.index("strcmp(sel,"), blocks.index("waitUntilDoneArg(sel)")), True)
     check("both kinds of alias say what they stand for where they are made",
-          ("known = g_hook_aliases.emplace(key, made).first;\n        noteAliasStandsFor(made, sel);"
-           in src,
+          ("noteAliasStandsFor(made, was == body_before_.end() ? (const void*)sel : was->second.sel);" in src,
            "noteAliasStandsFor(made, sel);\n"
            "    return g_impl_aliases.emplace(key, made).first->second.c_str();" in src,
            src.count("g_hook_aliases.emplace("), src.count("g_impl_aliases.emplace(")),

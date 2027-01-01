@@ -763,6 +763,38 @@ answers a framework's call with a signature it spelled by hand.
 cases `fw_swizzled_widths` and `fw_invocation_widths` ask a device all of it, and
 `tests/checks/guest_widths.py` holds the bridge to the answers.
 
+### The class a method is changed on
+
+A guest that replaces a framework's method asks for it by a class
+(`class_getInstanceMethod`), and what it gets is the method of the first class up the
+chain that has one. A class of UIKit's that had a method of its own in the guest's day
+can have none now. On an iPhone 5 `UINavigationBar`, `UIToolbar` and `UITabBar` each
+have a `-drawRect:` and a `-layoutSubviews`; today they take `UIView`'s. Libraries of the
+time put a drawing of their own into a navigation bar that way, and it went into
+`UIView`: every view drew through the guest, the launcher's among them.
+
+So a change is made on the class the guest named. `method_setImplementation` and
+`method_exchangeImplementations` first give that class a method of its own with the body it
+takes from above, and change that one (`methodOfTheClassAsked`). The classes around it
+keep theirs. The Method the guest has in hand stands for the new one from then on, so
+that it reads back what it set, calls the original through what it was answered, and can
+put it back. Two are left alone: a class of the guest's own, whose inherited method is the
+framework class's on a phone too, and a class the guest has itself added the method to
+since, which is not the one it asked for.
+
+An original is called through an alias, a selector of its own for that one body, which
+the class it is sent to has to have. An exchange can put a framework's body on a class
+that has nothing to do with the one the body is for. A library of analytics exchanged
+`-[UIViewController viewDidAppear:]` with a method of a class of its own, took the body
+from there and added it to `UIViewController` under that method's name, and every
+controller was sent an alias only the library's class had. What a body was before the
+guest's exchanges, its class, its name and its types, is kept with the Method that has
+it now (`body_before_`), not with the body, which can be one empty function shared by many
+methods. The alias is put on that class as well (`aliasWhereTheBodyWas`) and stands for that
+name, by which the widths of its arguments are looked up.
+
+`fw_own_methods` asks a device which classes have which methods of their own.
+
 ### A slot the callee may answer through
 
 An `NSError **`, an `id *` or an `NSUInteger *` points at a word of the guest's

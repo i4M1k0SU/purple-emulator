@@ -729,7 +729,8 @@ controllers are not the guest's and are as UIKit makes them.
   was shown. The device said 320, 320x49 and 0,519 320x49. Such a bar of
   the guest's is answered the told screen's width where UIKit answered the
   display's or the scene's, a tab bar less the display's bottom inset (the
-  most any window of the host's scenes has there), and the bar of a tab bar
+  most any window of the host's scenes has there) where UIKit has counted it,
+  which iOS 16 does not for a bar in no view, and the bar of a tab bar
   controller whose view `fitControllerView` brings to the told screen is
   moved to the view's new bottom (`tabBarInAFittedView`). The heights
   themselves -- today's 64-point search bar, the 49 of a tab bar -- are
@@ -2298,6 +2299,44 @@ their bar at 72. And a view that is being covered goes on naming its old insets 
 while after they were taken back, which is no reason to take them back again
 (`SafeAreaCancelled.before`).
 
+### The toolbar at the foot of a page
+
+A navigation controller's toolbar is 44 points high on an iPhone 5 and lies in the
+controller's view, at its foot or right above the tabs. The page ends where it begins, or
+goes on behind a bar it is seen through. Items with no flexible space among them stand from
+the left. Shown or hidden with an animation it comes up from below, and with a page that
+hides it (`hidesBottomBarWhenPushed`) it goes to the left; once hidden it is in no view
+(`fw.foot.*`, `tools/devprobe/cases/fw_nav_toolbar.m`).
+
+Since iOS 26 the controller's `toolbar` is in no view at all. UIKit draws the page's items
+in a container of its own, 28 points up from the foot and in the middle, on no ground, and
+ends the page where the bar would have begun: the items covered the page's last rows, and
+below them was nothing.
+
+UIKit does that for the items it knows a page has, and for nothing else. So a page of an
+app's keeps them on this side (`itemsForTheFootOf`, also for one out of a nib, which is given
+them without a send), and the controller's own toolbar is put where the phone had it and
+given them (`foot_bars.mm`). Everything else goes on being UIKit's: the page's end, the flag,
+the page that hides the bar. A page that goes on behind its bar is given the bar's height as
+an inset of its own. A bar the app has taken out of the view, or has put into another, is left
+where it is, and a controller of the system's own making is left alone. Up to iOS 18, where
+the bar still stands in the controller's view, nothing of this is done.
+
+Two things of the bar say where UIKit ends the page. The one is what `-sizeThatFits:` answers.
+The device's is the screen across and 44 points high, or 32 on a phone on its side, whatever
+it is asked with (`fw.foot.sizes`, `fw.foot.across.*`); today's is 48 high and as wide as it is
+asked for. An app's toolbar answers the device's (`whatAnEraToolbarFits`), and up to iOS 18 one
+that is in no view does, since UIKit stands a controller's by it. The other is whether the bar
+reaches the safe area below it, which over tabs begins where they do: UIKit then takes that
+area off the page a second time, and the page was 83 points short. So a bar over the tabs stands
+a millionth of a point above them, which no app can tell.
+
+Any toolbar of an app's, this one or one it made, has its items from the left again: where
+no space among them grows, UIKit is given one after the last, and `-items` leaves it out
+(`toolbar_items.mm`). Without it UIKit of iOS 16 put two items at the two ends, and drew a single
+view of 30 points out to 288. An item does not say that it is such a space but to an
+archive, so it is asked to write itself into one.
+
 ## A window the launcher gave a root
 
 An app of before iOS 4 puts a controller's view straight into its window, and a
@@ -3104,9 +3143,8 @@ UIKit's items are in one view; the ground is told as a plain image view and the 
 today's names; the arrow of a bar's back button, the line over a toolbar and the space
 between a toolbar's buttons have no view, and a touch there is not the next button's; the
 tables of a picker are as large as today's; a segment is not coloured by its `tintColor`;
-a navigation controller's toolbar has a ground alone since iOS 26, where it is in no view
-and its items float over the page; and the parts of a slider, a switch, a text field and a
-table's cell are today's. `check_what_controls_are_made_of` runs the rules on Mac Catalyst.
+and the parts of a slider, a switch, a text field and a table's cell are today's.
+`check_what_controls_are_made_of` runs the rules on Mac Catalyst.
 
 ## What a page says to its app
 
@@ -3390,6 +3428,16 @@ turn off with it: the view was then the upright shape in the landscape window, w
 that window's shape, and its picture lay on its side with a third of the window bare. The
 turn the renderer gives a GL view with its old shape (`giveAViewItsShapeBack`) is such a one
 too, but for the frame in a view of the app's own, which is answered as before.
+
+It is a turn for that window, and stays there. A view the app takes out of it, or puts into
+another view, is given back as the app left it (`aViewLeavesItsWindow`), and is turned anew if
+it comes again. A score library takes its page out as soon as it is there, gives it a frame of
+480 by 320 and a quarter turn of its own, and puts it back: with both turns on it the page lay
+80 points to the right and 80 up. One that comes back turned by the app itself is level and is
+given none (`keepFurnitureToTheGlass`). And a page may be turned while it stays: an upright
+window's view that is given the frame of the landscape screen has that frame taken for the
+window's bounds, and as the app's quarter turn follows, its bounds are made the wide ones the
+app meant (`placeAViewLeftUpright`).
 
 **A guest's window.** Turned for the landscape the guest is told it is in --
 its own `-setStatusBarOrientation:`, then its plist's -- where that is a

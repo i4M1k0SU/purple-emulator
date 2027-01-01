@@ -1203,11 +1203,13 @@ def check_an_inherited_method_is_exchanged_on_the_class_asked() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     arm = src[src.index('if (sym == "_method_exchangeImplementations") {'):]
     arm = arm[:arm.index("method_exchangeImplementations(a, b);")]
+    fn = src[src.index("const void* ObjCBridge::methodOfTheClassAsked(const void* m, bool give) {"):]
+    fn = fn[:fn.index("\n}\n")]
     check("a framework class's inherited method is copied onto it before the exchange",
-          ("const Class asked = (Class)owner->second;" in arm,
-           "asked == holder || isSynthesisedClass((const void*)asked)" in arm,
-           "class_addMethod(asked, sel, method_getImplementation(m), method_getTypeEncoding(m))" in arm,
-           "a = localise(a);" in arm and "b = localise(b);" in arm),
+          ("const Class asked = owner == method_owner_.end() ? nullptr : (Class)owner->second;" in fn,
+           "asked == holder || isSynthesisedClass((const void*)asked)" in fn,
+           "class_addMethod(asked, sel, method_getImplementation((Method)m), method_getTypeEncoding((Method)m))" in fn,
+           all(f"{m} = (Method)methodOfTheClassAsked((const void*){m}, true);" in arm for m in "ab")),
           (True, True, True, True))
     # And the original it calls through class_getMethodImplementation is the
     # exchanged body itself, under an alias, not a send of whatever selector
@@ -1215,7 +1217,7 @@ def check_an_inherited_method_is_exchanged_on_the_class_asked() -> None:
     i = src.index('if (sym == "_class_getMethodImplementation" ||')
     gmi = src[i:i + 7000]
     check("...and class_getMethodImplementation of an exchanged method answers that body",
-          ("const bool exchanged =" in gmi and "if (alias) answer = trapForAlias(alias, types);" in gmi,
+          ("body_before_.find((const void*)m);" in gmi and "answer = trapForAlias(alias, types);" in gmi,
            'snprintf(made, sizeof made, "ios32impl_%c%s_%s_%lx",' in src,
            'const std::string trap = "_ios32_msgorig_" + alias;' in src,
            "std::map<std::tuple<const void*, const void*, const void*>, std::string> g_impl_aliases;" in src),
@@ -1327,7 +1329,7 @@ def check_an_imp_asked_of_a_superclass_sends_from_it() -> None:
     i = src.index('if (sym == "_class_getMethodImplementation" ||')
     gmi = src[i:]
     gmi = gmi[:gmi.index("returnToGuest(interpreter, answer);")]
-    at_alias = gmi.index("if (alias) answer = trapForAlias(alias, types);")
+    at_alias = gmi.index("answer = trapForAlias(alias, types);")
     at_from = gmi.index(": overriddenBelow((const void*)target, (const void*)gm_sel);")
     at_plain = gmi.index("if (!answer)\n                answer = loader_.trapForSymbol(")
     check("after the exchanged alias and before the plain send, an override below sends from the class",
