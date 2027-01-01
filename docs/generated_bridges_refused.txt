@@ -116,11 +116,11 @@ adds is listed here until it is named there or in
 PLAIN_BESIDE_A_CODE.
 
   read from : iPhoneOS 27.2.sdk
-  generated : 4922
-  refused   : 1675
+  generated : 4921
+  refused   : 1676
 
 ------------------------------------------------------------------------
-already answered by a hand-written bridge  (872)
+already answered by a hand-written bridge  (873)
 
     _AUGraphSetNodeInputCallback
     _AudioComponentFindNext
@@ -680,6 +680,7 @@ already answered by a hand-written bridge  (872)
     _CMTimeMake
     _CMVideoFormatDescriptionGetH264ParameterSetAtIndex
     _CTFontCopyAvailableTables
+    _CTFontCopyTable
     _CTFontCreateCopyWithAttributes
     _CTFontCreateCopyWithSymbolicTraits
     _CTFontCreatePathForGlyph

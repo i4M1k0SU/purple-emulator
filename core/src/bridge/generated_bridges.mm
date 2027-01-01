@@ -12,7 +12,7 @@
 //
 //   read from : iPhoneOS 27.2.sdk, host arm64 / guest armv7
 //               MacOSX 27.2.sdk for what the macOS harness can call
-//   generated : 4912 entries, 4643 of them callable on macOS too
+//   generated : 4911 entries, 4643 of them callable on macOS too
 //   refused   : 1684
 
 // Before every include, because it decides what one of them declares. math.h
@@ -5508,7 +5508,6 @@ IOS32_GEN(CTRunGetTypeID, 'n')
 IOS32_GEN(CTFrameGetPath, 'h', 'N')
 IOS32_GEN(AUParameterSet, 'w', 'o', 'p', 'm', 'f', 'w')
 IOS32_GEN(AudioUnitReset, 'w', 'N', 'w', 'w')
-IOS32_GEN(CTFontCopyTable, 'h', 'N', 'w', 'w')
 IOS32_GEN(CTLineGetTypeID, 'n')
 IOS32_GEN(CTFontGetAscent, 'c', 'N')
 IOS32_GEN(CTFontGetMatrix, 's', 'N')
@@ -8279,7 +8278,6 @@ constexpr Entry kTable[] = {
     {15, 0x747079724343435Full, "_CCCryptorReset", &gen_CCCryptorReset},
     {15, 0x76735F505344765Full, "_vDSP_sve_svesq", &gen_vDSP_sve_svesq},
     {16, 0x323372656C64615Full, "_adler32_combine", &gen_adler32_combine},
-    {16, 0x43746E6F4654435Full, "_CTFontCopyTable", IOS32_GEN_IOS(gen_CTFontCopyTable)},
     {16, 0x46465F505344765Full, "_vDSP_FFT16_copv", &gen_vDSP_FFT16_copv},
     {16, 0x46465F505344765Full, "_vDSP_FFT16_zopv", &gen_vDSP_FFT16_zopv},
     {16, 0x46465F505344765Full, "_vDSP_FFT32_copv", &gen_vDSP_FFT32_copv},

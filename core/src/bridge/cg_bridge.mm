@@ -1507,6 +1507,7 @@ void CgBridge::flushLayerBytes(void*, void*) {}
 #include <UIKit/UIKit.h>
 
 #include "ios32/era_text.h"
+#include "cg_bridge/character_table.mm"
 
 namespace ios32 {
 

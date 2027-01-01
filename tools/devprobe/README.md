@@ -801,6 +801,11 @@ device says before a run; a case under fixed conditions reads none of it.
   app, and with the first controller let go. Each case is a launch of its own,
   asked for by name, in a bundle linked before iOS 6 (docs/uikit.md, "An app
   turned for a later controller").
+- `cases/fw_character_table.m` (behaviour), `cmap.*`: the directory of a
+  font's table of characters, for Hiragino, STHeiti, Helvetica and Arial, and
+  what an app gets for four characters that reads the first subtable as a
+  format 4 one; and whether CoreText hands out the same table (docs/bridge.md,
+  "A font's table of characters").
 - `cases/fw_shared_view.m` (device), `fw.shared.view.*`: one view given to two
   controllers: which of them UIKit asks about the orientation and tells of the
   turn at the launch, by what each accepts, by whether the view was in the window

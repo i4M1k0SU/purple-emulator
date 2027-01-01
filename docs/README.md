@@ -111,6 +111,8 @@ start with it. These are the longer notes behind it.
   told), the network interfaces it is told of (an iPhone 5's nine by name
   and number on every host, and which of them carries the host's
   addresses), the time zone a guest's own TZ names and the conversions made in it,
+  the subtable a font's table of characters is given when it has none an app
+  of the time can read,
   how a trap finds the arm that answers it in a chain of hundreds,
   what asking an object's class costs, and GameKit's GKSession -- the
   Bonjour type it makes of a session ID, a guest's empty one made the
