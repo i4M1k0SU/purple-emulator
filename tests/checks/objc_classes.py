@@ -3980,6 +3980,50 @@ def check_a_running_thread_started_again_runs_on() -> None:
     check("both ways a send is made ask", both.count("if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {"), 2)
 
 
+_STILL_AT_WORK = """
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+@end
+@interface NSThread : NSObject
++ (void)sleepForTimeInterval:(double)seconds;
+- (id)initWithTarget:(id)target selector:(SEL)selector object:(id)object;
+- (void)start;
+@end
+@interface Loop : NSObject
+- (void)loop:(id)nothing;
+@end
+@implementation Loop
+- (void)loop:(id)nothing {
+    for (;;) [NSThread sleepForTimeInterval:0.00001];
+}
+@end
+int leftAtWork(void) {
+    for (int i = 0; i < 6; i++)
+        [[[NSThread alloc] initWithTarget:[[Loop alloc] init] selector:@selector(loop:) object:0] start];
+    [NSThread sleepForTimeInterval:0.02];
+    return 7;
+}
+"""
+
+
+@tier("mac")
+def check_m32run_ends_while_the_guests_threads_are_at_work() -> None:
+    """m32run ends with its own answer while threads of the guest's are still in the bridge.
+
+    It took the bridge, the loader and the guest's memory down under them as main returned: once in some dozens of runs a
+    thread unlocked a lock that was gone or read a page that was, and a check that had its answer saw a crash."""
+    print("\nm32run ends while the guest's threads are at work")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _STILL_AT_WORK, _THREAD_AGAIN_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _leftAtWork$", names, re.M)
+        ended = [subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", "0x" + at[1]],
+                                capture_output=True, text=True, errors="replace", timeout=120) for _ in range(20)]
+    check("twenty runs of twenty end well", [r.returncode for r in ended], [0] * 20)
+    check("...each with what the guest answered", sum("0x7" in r.stdout for r in ended), 20)
+
+
 # An observation made while another thread of the guest's makes an operation, which
 # takes Foundation's observing lock too. The class answers Foundation's question
 # for as long as the other thread takes, bounded by what no answer needs.
