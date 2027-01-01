@@ -4996,6 +4996,9 @@ struct ObjCBridge {
 };
 static double guestLinkedSdkTold() { return 4.3; }
 static void Ios32AGuestTurnsAView(PlainWindow* w) { g_placed += w != nil; }
+static int g_told_of;
+static void tellOfIt(void* window) { g_told_of += window != nullptr; }
+static void (*g_view_taken_out_hook)(void* window) = tellOfIt;
 //@@RULE@@
 }  // namespace ios32
 using namespace ios32;
@@ -5089,9 +5092,9 @@ int main() {
         [straight addSubview:deep];
         [straight addSubview:turned];
         auto taken = ^(const char* what, UIView* v, const char* sel) {
-            g_placed = 0;
+            g_placed = g_told_of = 0;
             { GuestMovesARoot m(*b, v, sel, nil); }
-            printf("%s: window placed %d\n", what, g_placed);
+            printf("%s: window placed %d, looked through %d\n", what, g_placed, g_told_of);
         };
         taken("a turned view goes", turned, "removeFromSuperview");
         taken("one straight in the window goes", straight, "removeFromSuperview");
@@ -5136,11 +5139,13 @@ def check_the_view_a_page_went_over_comes_back_turned() -> None:
           [level, level, f"{turned}, window placed 1", turned, level])
     check("...and what the guest made of it meanwhile stands",
           said.get("the guest's meanwhile, gone"), level)
-    check("a window is placed again as the guest takes out a view that may have decided its turn",
+    check("a window is placed again as the guest takes out a view that may have decided its turn, and looked"
+          " through for who is left in it as one goes that was straight in it",
           [said.get(k) for k in ("a turned view goes", "one straight in the window goes", "a level one deeper in it goes",
                                  "another send to the turned one", "one of a window of the launcher's goes",
                                  "one in no window goes")],
-          ["window placed 1"] * 2 + ["window placed 0"] * 4)
+          ["window placed 1, looked through 0", "window placed 1, looked through 1"]
+          + ["window placed 0, looked through 0"] * 4)
 
 
 @tier("anywhere")
