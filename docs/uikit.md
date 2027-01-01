@@ -729,7 +729,8 @@ controllers are not the guest's and are as UIKit makes them.
   was shown. The device said 320, 320x49 and 0,519 320x49. Such a bar of
   the guest's is answered the told screen's width where UIKit answered the
   display's or the scene's, a tab bar less the display's bottom inset (the
-  most any window of the host's scenes has there), and the bar of a tab bar
+  most any window of the host's scenes has there) where UIKit has counted it,
+  which iOS 16 does not for a bar in no view, and the bar of a tab bar
   controller whose view `fitControllerView` brings to the told screen is
   moved to the view's new bottom (`tabBarInAFittedView`). The heights
   themselves -- today's 64-point search bar, the 49 of a tab bar -- are

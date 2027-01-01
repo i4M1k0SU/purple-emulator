@@ -637,15 +637,16 @@ static UIFont* eraTextViewFont(UITextView* view, UIFont* uikits) {
 // and UITabBar). Such a bar is answered the told screen's width where UIKit
 // answered the host's (the screen's or the scene's), and a tab bar has the
 // host's bottom inset taken off its height, no screen the guest is told of
-// having one. What the bar is otherwise -- the 64 points of today's search
-// bar, the 49 of a tab bar -- is today's UIKit's, as the rest of the bars'
-// sizes are.
+// having one. Up to iOS 18 UIKit adds that inset only for a bar in a window, and
+// it has no bar less than 32 high. What the bar is otherwise -- the 64 points of
+// today's search bar, the 49 of a tab bar -- is today's UIKit's, as the rest of
+// the bars' sizes are.
 static CGSize barSizeOnTheToldScreen(CGSize fits, bool loose, double host_w, double scene_w,
                                      double told_w, double host_inset, bool inset_counts) {
     if (!loose) return fits;
     if (told_w > 0 && (fabs(fits.width - host_w) < 0.5 || fabs(fits.width - scene_w) < 0.5))
         fits.width = told_w;
-    if (inset_counts && host_inset > 0 && fits.height > host_inset) fits.height -= host_inset;
+    if (inset_counts && host_inset > 0 && fits.height - host_inset >= 32) fits.height -= host_inset;
     return fits;
 }
 

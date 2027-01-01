@@ -9695,6 +9695,10 @@ int main() {
         }
         printf("402x83 from a display 402 across with 34 at the bottom, told 320: %s\n",
                sz(barSizeOnTheToldScreen(CGSizeMake(402, 83), true, 402, 0, 320, 34, true)).c_str());
+        printf("...a tab bar's 402x49, the inset not in it: %s\n",
+               sz(barSizeOnTheToldScreen(CGSizeMake(402, 49), true, 402, 0, 320, 34, true)).c_str());
+        printf("...a low one of 53 with 21 of it the inset's: %s\n",
+               sz(barSizeOnTheToldScreen(CGSizeMake(402, 53), true, 402, 0, 320, 21, true)).c_str());
         printf("...a search bar's 402x64, the inset not its: %s\n",
                sz(barSizeOnTheToldScreen(CGSizeMake(402, 64), true, 402, 0, 320, 34, false)).c_str());
         printf("...a bar that is somewhere: %s\n",
@@ -14130,10 +14134,11 @@ def check_a_guests_bar_is_measured_on_the_told_screen() -> None:
     check("the rule: the told width for the display's or the scene's, the host's bottom inset off a tab "
           "bar's height, nothing for a bar that is somewhere",
           [said.get(k) for k in ("402x83 from a display 402 across with 34 at the bottom, told 320",
+                                 "...a tab bar's 402x49, the inset not in it", "...a low one of 53 with 21 of it the inset's",
                                  "...a search bar's 402x64, the inset not its", "...a bar that is somewhere",
                                  "...a width that is not the display's",
                                  "...the scene's width on a tablet beside another app, told 768")],
-          ["320x49", "320x64", "402x83", "300x49", "768x50"])
+          ["320x49", "320x49", "320x32", "320x64", "402x83", "300x49", "768x50"])
     check("a guest's tab bar controller lays its bar the told width along the bottom, and in its view "
           "brought to 320x568 the bar is at its new bottom",
           (said.get("a guest's tab bar controller's bar as made"),
