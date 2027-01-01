@@ -612,10 +612,10 @@ when unused:
   file stream to the stream's own address again -- the locale in the word 28
   bytes into the stream, which is its filebuf's put pointer -- instead of to
   the filebuf basic_ios names.
-- `IOS32_STARTS_BEHIND_MAIN=0` starts the body of a new thread, an NSThread's or one of
-  `pthread_create`, at once beside a main thread at work, also for a guest linked before
-  iPhone OS 4.3, whose devices had one core; `=1` holds it until the main thread stops
-  for something whatever the guest's link date. See `docs/threads.md`.
+- `IOS32_STARTS_BEHIND_MAIN=0` starts the body of a thread the main thread makes, an
+  NSThread's or one of `pthread_create`, at once beside a main thread at work, also for a
+  guest linked before iPhone OS 4.3, whose devices had one core; `=1` holds it until the
+  main thread stops for something whatever the guest's link date. See `docs/threads.md`.
 - `IOS32_OWN_THREAD_MAIN=0` stops the `-main` of a guest's own NSThread or
   NSOperation subclass being a thread's body, and the state a queue reads of
   such an operation waiting for the guest: each then waits a callback's two

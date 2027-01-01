@@ -115,6 +115,87 @@
                 }));
             rested();
             say("a function for a queue", plain(nullptr, true));
+            // And ones another thread of the guest's starts while the main thread works: the
+            // image's own _maker, which makes the call it is handed once it is told to.
+            uint32_t maker = 0;
+            for (uint32_t i = 0; i < img.exportCount(); ++i)
+                if (std::string_view(img.str(img.exports()[i].sym_off)) == "_maker") maker = img.exports()[i].addr;
+            uint32_t orders = scratch + 0x1000;
+            auto by_a_thread = [&](const char* sym, const std::vector<uint32_t>& words, uint32_t mutex) {
+                for (size_t i = 0; i < words.size(); ++i) memory.write<uint32_t>(orders + 4 * uint32_t(i), words[i]);
+                memory.write<uint32_t>(orders + 20, loader.trapForSymbol(sym));
+                auto flag = [&](uint32_t at) { return reinterpret_cast<uint32_t*>(memory.host(orders + at)); };
+                call("_pthread_create", {scratch + 0x200, 0, maker, orders});
+                bridge.mainRests().rests();
+                while (!__atomic_load_n(flag(28), __ATOMIC_ACQUIRE)) usleep(200);
+                std::this_thread::sleep_for(MainRests::kTired);
+                bridge.mainRests().rests();
+                const auto began = std::chrono::steady_clock::now();
+                const auto ms = [&] {
+                    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+                };
+                __atomic_store_n(flag(24), 1u, __ATOMIC_RELEASE);
+                while (mutex ? !bridge.guestMutexOwnerForProbe(mutex) && ms() < 5000 : ms() < 200) {}
+                orders += 0x40;
+                // A Mac that is at work can take longer than 35 ms to begin a thread; what is
+                // asked is whether it waited the quarter of a second.
+                return ms() < 200 ? 0 : ms();
+            };
+            const uint32_t own = scratch + 0x400 + 0x40 * made++;
+            const uint32_t messages = bridge.guestSelector("main");
+            auto object = [&](uint32_t of) { return send(send(of, "alloc"), "init"); };
+            say("a thread's pthread_create", by_a_thread("_pthread_create", {scratch + 0x208, 0, lock_trap, own}, own));
+            const uint32_t started = object(cls);
+            say("a thread's -start", by_a_thread("_objc_msgSend", {started, bridge.guestSelector("start")}, started));
+            const uint32_t plain_class = call("_objc_allocateClassPair",
+                                              {bridge.handleFor((void*)objc_getClass("NSObject")),
+                                               text(scratch + 0x140, "Ios32BehindWork"), 0});
+            call("_class_addMethod", {plain_class, bridge.guestSelector("work:"), lock_trap, text(scratch + 0x190, "v@:@")});
+            call("_objc_registerClassPair", {plain_class});
+            const uint32_t threads = bridge.handleFor((void*)objc_getClass("NSThread"));
+            const uint32_t works = bridge.guestSelector("work:");
+            const uint32_t detached = object(plain_class), behind = object(plain_class), performed = object(plain_class);
+            say("a thread's detach",
+                by_a_thread("_objc_msgSend",
+                            {threads, bridge.guestSelector("detachNewThreadSelector:toTarget:withObject:"), works, detached, 0},
+                            detached));
+            say("a thread's background perform",
+                by_a_thread("_objc_msgSend",
+                            {performed, bridge.guestSelector("performSelectorInBackground:withObject:"), works, 0}, performed));
+            // One started by a thread says nothing of the next for the same object.
+            call("_class_addMethod", {plain_class, bridge.guestSelector("idle:"), loader.trapForSymbol("_pthread_self"),
+                                      scratch + 0x190});
+            by_a_thread("_objc_msgSend",
+                        {behind, bridge.guestSelector("performSelectorInBackground:withObject:"), bridge.guestSelector("idle:"), 0}, 0);
+            rested();
+            {
+                // The same of the main thread's.
+                const auto began = std::chrono::steady_clock::now();
+                const auto ms = [&] {
+                    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+                };
+                send(behind, "performSelectorInBackground:withObject:", works, 0);
+                while (!bridge.guestMutexOwnerForProbe(behind) && ms() < 5000) {}
+                say("its own background perform", ms());
+            }
+            const uint32_t operations = call("_objc_allocateClassPair",
+                                             {bridge.handleFor((void*)objc_getClass("NSOperation")),
+                                              text(scratch + 0x160, "Ios32BehindOperation"), 0});
+            call("_class_addMethod", {operations, messages, lock_trap, scratch + 0x180});
+            call("_objc_registerClassPair", {operations});
+            const uint32_t queue = object(bridge.handleFor((void*)objc_getClass("NSOperationQueue")));
+            const uint32_t operation = object(operations), invoked = object(plain_class);
+            say("a thread's operation",
+                by_a_thread("_objc_msgSend", {queue, bridge.guestSelector("addOperation:"), operation}, operation));
+            const uint32_t listed = object(operations);
+            const uint32_t list = send(bridge.handleFor((void*)objc_getClass("NSArray")), "arrayWithObject:", listed);
+            say("a thread's list of operations",
+                by_a_thread("_objc_msgSend", {queue, bridge.guestSelector("addOperations:waitUntilFinished:"), list, 0}, listed));
+            const uint32_t invocation = send(bridge.handleFor((void*)objc_getClass("NSInvocationOperation")), "alloc");
+            memory.write<uint32_t>(scratch + 0x7000, 0);
+            call("_objc_msgSend", {invocation, bridge.guestSelector("initWithTarget:selector:object:"), invoked, works});
+            say("...made of a target",
+                by_a_thread("_objc_msgSend", {queue, bridge.guestSelector("addOperation:"), invocation}, invoked));
             setGuestSingleCoreEra(false);
             say("linked for two cores", after(nullptr));
             say("pthread_create for two cores", plain(nullptr));

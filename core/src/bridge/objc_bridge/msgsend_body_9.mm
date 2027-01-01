@@ -37,6 +37,7 @@
             }
         }
     }
+    if (cs.more & CachedSel::kStartsAThread) noteAStartByAThread(receiver, sel_name, storage);
     bool say_perform = false;
     if ((cs.more & CachedSel::kLateCase) &&
         strncmp(sel_name, "performSelector", 15) == 0) {

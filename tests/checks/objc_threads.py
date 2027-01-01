@@ -2826,6 +2826,32 @@ def check_a_main_of_the_guests_own_thread_class_is_a_body() -> None:
           ("YES", "NO", "3"))
 
 
+# A thread that makes one call: the first five words of its record are the arguments, the sixth is what to call, the
+# seventh tells it to, and it says in the eighth that it has begun. It does not end: what it started is asked about.
+_THREAD_THAT_STARTS_ANOTHER = """
+    .globl _maker
+_maker:
+    push {r4, r5, r6, lr}
+    sub sp, sp, #8
+    mov r4, r0
+    mov r0, #1
+    str r0, [r4, #28]
+1:  ldr r0, [r4, #24]
+    cmp r0, #0
+    beq 1b
+    ldr r0, [r4, #16]
+    str r0, [sp]
+    ldr r5, [r4, #20]
+    ldm r4, {r0, r1, r2, r3}
+    blx r5
+2:  ldr r0, [r4, #32]
+    cmp r0, #0
+    beq 2b
+    add sp, sp, #8
+    pop {r4, r5, r6, pc}
+"""
+
+
 @tier("mac")
 def check_a_new_thread_begins_behind_the_main_one() -> None:
     """A thread an old guest starts beside a main thread at work begins when that one stops.
@@ -2838,10 +2864,14 @@ def check_a_new_thread_begins_behind_the_main_one() -> None:
     A thread of pthread_create's waits too, which that phone's did not: another game makes its own in
     -applicationDidFinishLaunching: and sets the same things up in -applicationDidBecomeActive:, and each read what the
     other had not made yet.
+
+    One that another thread of the guest's starts waits for nothing. On that phone it ran before its maker had gone on
+    (fw_thread_pair). A game's drawing thread starts one for the network where none has said that it runs: held for the
+    main thread, it had not a frame later, the game started a second, and one of the two died of what both wrote.
     """
     print("\na new thread begins behind the main one")
     with tempfile.TemporaryDirectory() as tmp:
-        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        image = asm_image(Path(tmp), _THREAD_THAT_STARTS_ANOTHER)
         said = {
             arm: _image_probe_lines(image, "--startsbehind", "a thread started by a main thread at work", **env)
             for arm, env in (("asked", {}), ("off", {"IOS32_STARTS_BEHIND_MAIN": "0"}))
@@ -2862,6 +2892,13 @@ def check_a_new_thread_begins_behind_the_main_one() -> None:
     check("...or as it is given the main thread's priority", on.get("pthread_create, raised"),
           "as the main thread stopped")
     check("...and what a queue runs does not wait", on.get("a function for a queue"), "at once")
+    check("nor does a thread that another thread of the guest's starts, whichever way",
+          [on.get(f"a thread's {how}") for how in ("pthread_create", "-start", "detach", "background perform", "operation",
+                                                   "list of operations")], ["at once"] * 6)
+    check("...where the main thread's own does, for an object a thread has started something of before",
+          on.get("its own background perform"), "a quarter of a second on")
+    check("...and an operation made of a target and a selector is known by its target", on.get("...made of a target"),
+          "at once")
     check("IOS32_STARTS_BEHIND_MAIN=0 starts each at once", set(said["off"].values()), {"at once"})
     turn = read_source("core/src/bridge/objc_bridge/turn.mm")
     offer = turn[turn.index("bool ObjCBridge::offerGuestTurn(bool pump) {"):]

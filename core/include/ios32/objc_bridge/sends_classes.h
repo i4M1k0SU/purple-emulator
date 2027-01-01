@@ -1599,6 +1599,9 @@ private:
             // that ends at nil, which its encoding does not say. See
             // nilTerminatedName.
             kNilTerminated = 1u << 7,
+            // A name that starts a thread, or hands a queue what it runs on one. See
+            // noteAStartByAThread.
+            kStartsAThread = 1u << 8,
         };
         uint32_t more = 0;
         // Where the format string sits among the arguments of a

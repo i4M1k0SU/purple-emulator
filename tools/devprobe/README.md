@@ -1235,6 +1235,12 @@ device says before a run; a case under fixed conditions reads none of it.
   the main thread and of new ones, and how long the main thread was at work before a
   thread it had just started ran, on every core and on one -- threads of a high fixed
   priority keep the others busy (docs/threads.md). It takes a minute.
+- `cases/fw_thread_pair.m` (device), `fw.thread.pair.*`: when the second of two threads
+  started one after the other begins and ends beside the first, which works for 1, 5 or
+  40 ms or sleeps in between -- on every core (`fw_thread_pair_free`) and on one, as
+  NSThread makes them (`fw_thread_pair_detached`) and `pthread_create`
+  (`fw_thread_pair_plain`) -- and when one that a thread starts begins beside its maker,
+  on one core (`fw_thread_pair_made`; docs/threads.md).
 - `cases/fw_dispatch_source.m` (behaviour), `fw.source.*` and `fw.signal.*`: which
   handles and masks `dispatch_source_create` takes for each type, and what a source
   is told of each thing done to a file and to a directory, of a process, of signals

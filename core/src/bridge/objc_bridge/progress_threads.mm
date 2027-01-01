@@ -1211,7 +1211,7 @@ uint32_t ObjCBridge::createThread(uint32_t start, uint32_t arg, uint32_t queue, 
         made.hosted = true;
         made.held_for_probe.store(hold_thread_starts_.load(std::memory_order_seq_cst),
                                   std::memory_order_seq_cst);
-        made.behind_main.store(queue ? 0 : 1, std::memory_order_seq_cst);
+        made.behind_main.store(!queue && pthread_main_np() ? 1 : 0, std::memory_order_seq_cst);
         GuestThread* self = &made;
         made.host = std::thread([this, self] { hostedThreadMain(self); });
     }
@@ -1735,6 +1735,13 @@ bool ObjCBridge::rtHandoffOn() const {
 // A thread that was given the main thread's priority or more begins at once. A block for
 // a global queue waited there and does not here.
 //
+// So does one that another thread of the guest's starts. On one core a thread starts
+// nothing while the main thread works, for it does not run then, and on that phone the new
+// one was running before its maker had gone on (fw_thread_pair). Held for the main thread
+// here, beside a maker that runs on, it is late: a game's drawing thread starts one for the
+// network if none has said that it runs, looked again a frame later, started a second, and
+// one of the two died of what both wrote.
+//
 // One pthread_create made waits too, which on that phone it did not. A guest of iPhone
 // OS 3 makes one in -applicationDidFinishLaunching: that sets up the same things as its
 // -applicationDidBecomeActive:, and side by side each read what the other had not made
@@ -1753,8 +1760,39 @@ static bool startsBehindMain() {
     return asked < 0 ? guestSingleCoreEra() : asked != 0;
 }
 
-void ObjCBridge::startBehindMain(const std::string& body) {
+void ObjCBridge::noteAStartByAThread(const void* receiver, const char* sel, const std::vector<uint64_t>& storage) {
     if (!startsBehindMain() || pthread_main_np()) return;
+    const auto argument = [&](size_t i) { return i < storage.size() ? reinterpret_cast<id>(storage[i]) : nil; };
+    std::vector<const void*> started;
+    const auto operation = [&](id op) {
+        // Whose method an operation made of a target and a selector runs.
+        if (op && classDescendsFrom(object_getClass(op), objc_getClass("NSInvocationOperation")))
+            if (id target = [[(NSInvocationOperation*)op invocation] target]) op = target;
+        started.push_back(op);
+    };
+    if (strcmp(sel, "addOperation:") == 0) operation(argument(2));
+    else if (strcmp(sel, "addOperations:waitUntilFinished:") == 0) for (id op in (NSArray*)argument(2)) operation(op);
+    else if (strcmp(sel, "detachNewThreadSelector:toTarget:withObject:") == 0) started.push_back(argument(3));
+    else if (sel[0] == 'p' || classDescendsFrom(object_getClass((id)receiver), objc_getClass("NSThread")))
+        started.push_back(receiver);
+    std::lock_guard<std::mutex> held(started_by_threads_mutex_);
+    started_by_threads_.insert(started_by_threads_.end(), started.begin(), started.end());
+    // What never begins is not kept for good.
+    if (started_by_threads_.size() > 64)
+        started_by_threads_.erase(started_by_threads_.begin(), started_by_threads_.end() - 64);
+}
+
+void ObjCBridge::startBehindMain(const std::string& body, const void* whose) {
+    if (!startsBehindMain() || pthread_main_np()) return;
+    {
+        std::lock_guard<std::mutex> held(started_by_threads_mutex_);
+        for (const void* one : {whose, (const void*)NSThread.currentThread}) {
+            const auto at = std::find(started_by_threads_.begin(), started_by_threads_.end(), one);
+            if (at == started_by_threads_.end()) continue;
+            started_by_threads_.erase(at);
+            return;
+        }
+    }
     // A thread of a pool that has had one already is not new.
     static thread_local bool begun = false;
     if (begun) return;

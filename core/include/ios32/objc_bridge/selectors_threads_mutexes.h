@@ -222,8 +222,8 @@
         // 1 while the thread waits at the top of hostedThreadMain for
         // m32run --rtsched; see ObjCBridge::holdThreadStartsForProbe.
         LockCount held_for_probe;
-        // 1 for a thread the guest made with pthread_create, until it is given the main
-        // thread's priority or more. See ObjCBridge::startBehindMain.
+        // 1 for a thread the guest's main thread made with pthread_create, until it is given
+        // the main thread's priority or more. See ObjCBridge::startBehindMain.
         LockCount behind_main;
         // Only ever touched by this thread inside the bridge, so plain.
         uint32_t locks_saved = 0;
@@ -311,6 +311,10 @@
     // The one that says when the main thread's run loop sleeps, and what it says it to.
     void* rests_observer_ = nullptr;
     MainRests main_rests_;
+    // What threads of the guest's have started on a thread and has not begun there yet: the
+    // object whose method it is, or the NSThread. Compared and never messaged.
+    std::mutex started_by_threads_mutex_;
+    std::vector<const void*> started_by_threads_;
     // Waits answered with a spurious wakeup because they were reached from
     // inside a compiled body, where parking is impossible.
     uint64_t spurious_wakes_ = 0;
