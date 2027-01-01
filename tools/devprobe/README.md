@@ -811,8 +811,10 @@ device says before a run; a case under fixed conditions reads none of it.
   the view beside it and the window lie, once the launch is over and after each turn of
   the device: with its view put into the window in the ordinary way, in the window before it
   was the controller's (by its own `-loadView`, by `-setView:`, out of a nib), as another
-  controller's before, and beside a GL view that fills the window. Each is a launch of its
-  own, asked for by name, in a bundle linked before iOS 6 (docs/uikit.md, "A controller whose
+  controller's before, and beside a GL view that fills the window; and with a controller that
+  takes LandscapeLeft alone, where the app sets the status bar to portrait before the view
+  goes in (`.said`), once the window is shown (`.late`) or never (`.silent`). Each is a launch
+  of its own, asked for by name, in a bundle linked before iOS 6 (docs/uikit.md, "A controller whose
   view was in the window first").
 - `cases/fw_shared_view.m` (device), `fw.shared.view.*`: one view given to two
   controllers: which of them UIKit asks about the orientation and tells of the

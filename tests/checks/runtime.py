@@ -4975,8 +4975,9 @@ def check_an_app_on_the_landscape_screen_has_the_landscape_its_controller_accept
           (True, True, True))
     check("...with the guest turn held; a question it was too busy for decides nothing",
           (fn.index("if (!turn.held()) return;")
-           < fn.index("const BOOL accepts = askGuestController(vc, asks, now);")
-           < fn.index("accepts || g_rotation_unanswered ? 0 : otherLandscapeARefusalIsHeldIn(vc, asks, now);")
+           < fn.index("const BOOL accepts = across && askGuestController(vc, asks, now);")
+           < fn.index("accepts || g_rotation_unanswered ? 0\n"
+                      "                         : across ? otherLandscapeARefusalIsHeldIn(vc, asks, now)")
            < fn.index("g_rotation_unanswered = pending;")
            < fn.index("if (unanswered) return;")
            < fn.index("decided_in = g_session_number;")

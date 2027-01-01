@@ -499,10 +499,11 @@ static long landscapeOfAControllerThatRefusesPortrait(UIViewController* vc, SEL 
 // by the plist; a guest that sets the bar itself still has the last word.
 static void turnTheHostToTheOtherLandscape(UIViewController* vc, long now, long held_in) {
     setGuestDeclaredOrientation((int)held_in);
+    if (ios32::theGuestsWordStands()) ios32::noteTheGuestWasTurnedTo((int)held_in);
     const UIInterfaceOrientationMask mask =
         static_cast<UIInterfaceOrientationMask>(1u << held_in);
     g_declared_mask = mask;
-    logf("ios32: %s refuses orientation %ld, which its plist names, accepts "
+    logf("ios32: %s refuses orientation %ld, which the app began in, accepts "
          "orientation %ld and refuses portrait, so a person held it that way and "
          "UIKit turned it; %s is told orientation %ld and the host is turned",
          object_getClassName(vc), now, held_in, g_session->app.identifier.UTF8String,

@@ -2022,6 +2022,15 @@ that draws with GL is turned there and then, in the upright window, unless the
 controller accepts portrait too, whose view went in upright on the device. The
 window's own turn, as it is shown, takes the quarter rotation off again.
 
+Such an app can stand upright all the same. It sets the status bar to portrait itself
+before its first controller's view goes in, or its plist names nothing and the shape of
+its own nib gave it the landscape screen. The bar said no more on the iPhone 5 than where
+the asking began (`fw.asked.said`): the controller was asked for portrait, which it
+refused, and then for the landscapes, its view was turned to the one it took, and the bar
+went there over the app's own word. So the controller is asked in that order here, and the
+host is turned to what it takes. Before, the host stayed upright, and the game's landscape
+picture lay small across the middle of it.
+
 That turn set the view's size and transform outright, whatever the app had
 given them: on the iPhone 5 a view of 1136x640 with a quarter turn of its app's
 on it, or none, one of a fifth of the screen and one drawn twice as large all

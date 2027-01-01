@@ -1521,6 +1521,13 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
 //
 // Whatever size and turn the app had given the view: see theTurnSetsItOutright.
 //
+// An app on the landscape screen can stand upright all the same: it sets the bar
+// so before it puts the view in, or its plist names nothing and its nib's shape
+// gave it that screen. The device went by the bar: it asked for portrait first,
+// and for the landscapes after a no (fw.asked.said), and view and bar were turned
+// as those of an app that began upright. Left as it was, the picture of such an
+// app lay small across the middle of an upright host.
+//
 // Of the first controller of the session alone, which is the one the window
 // turned by, and before the telling that is queued for it. A guest too busy to
 // be asked is asked the next time.
@@ -1533,8 +1540,8 @@ static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewContro
         return;
     if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
     const long now = ios32::hostInterfaceOrientation();
-    if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)
-        return;
+    const bool across = now == UIInterfaceOrientationLandscapeLeft ||
+                        now == UIInterfaceOrientationLandscapeRight;
     GuestTurn turn(*b, 0.25);
     if (!turn.held()) return;
     SEL asks = @selector(shouldAutorotateToInterfaceOrientation:);
@@ -1542,9 +1549,10 @@ static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewContro
     // settle's own.
     const bool pending = g_rotation_unanswered;
     g_rotation_unanswered = false;
-    const BOOL accepts = askGuestController(vc, asks, now);
-    const long held_in =
-        accepts || g_rotation_unanswered ? 0 : otherLandscapeARefusalIsHeldIn(vc, asks, now);
+    const BOOL accepts = across && askGuestController(vc, asks, now);
+    const long held_in = accepts || g_rotation_unanswered ? 0
+                         : across ? otherLandscapeARefusalIsHeldIn(vc, asks, now)
+                                  : landscapeOfAControllerThatRefusesPortrait(vc, asks);
     // Portrait first of all, on the device: a controller that takes it stayed
     // upright as its view went in, and its turn came after the launch.
     const BOOL upright = accepts && !g_rotation_unanswered &&
