@@ -57,6 +57,8 @@ void ios32_glBindAttribLocation(GLuint program, GLuint index, const GLchar* name
 void ios32_glBindBuffer(GLenum target, GLuint buffer) {
     FORWARD_IF_GL(glBindBuffer(target, buffer));
     S().buffer_names.note(buffer);
+    // A name is a buffer once it is bound, with nothing in it.
+    if (buffer) S().buffers.try_emplace(buffer);
     if (target == GL_ARRAY_BUFFER) C().array_buffer = buffer;
     else if (target == GL_ELEMENT_ARRAY_BUFFER) C().element_buffer = buffer;
 }
@@ -151,14 +153,15 @@ void ios32_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum
     GLuint name = boundBufferName(target);
     if (!name) { setError(GL_INVALID_OPERATION); return; }
     Buf& b = s.buffers[name];
+    // A mapped buffer takes no new contents, and stays mapped, as an iPhone 5
+    // has it. They end the mapping in ES 3.0, whose contexts are not made here.
+    if (b.mapped) { setError(GL_INVALID_OPERATION); return; }
     if (b.size != (uint32_t)size || !b.buf) {
         [b.buf release];
         b.buf = [s.device newBufferWithLength:std::max<NSUInteger>(size, 1)
                                       options:MTLResourceStorageModeShared];
         b.size = (uint32_t)size;
     }
-    // New contents end a mapping of the old ones.
-    b.mapped = false;
     b.usage = usage;
     if (data && b.buf) memcpy([b.buf contents], data, (size_t)size);
 }
@@ -166,13 +169,13 @@ void ios32_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum
 void ios32_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
     FORWARD_IF_GL(glBufferSubData(target, offset, size, data));
     auto it = S().buffers.find(boundBufferName(target));
-    if (it == S().buffers.end() || !it->second.buf) { setError(GL_INVALID_OPERATION); return; }
+    if (it == S().buffers.end() || it->second.mapped) { setError(GL_INVALID_OPERATION); return; }
     if (offset < 0 || size < 0 ||
         (uint64_t)offset + (uint64_t)size > (uint64_t)it->second.size) {
         setError(GL_INVALID_VALUE);
         return;
     }
-    if (data) memcpy((uint8_t*)[it->second.buf contents] + offset, data, (size_t)size);
+    if (data && size) memcpy((uint8_t*)[it->second.buf contents] + offset, data, (size_t)size);
 }
 
 GLenum ios32_glCheckFramebufferStatus(GLenum target) {

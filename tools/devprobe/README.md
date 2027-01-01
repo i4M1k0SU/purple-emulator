@@ -623,8 +623,10 @@ device says before a run; a case under fixed conditions reads none of it.
   `fw.gles.names.<ES1|ES2>.<glGet>`: every name of the 65,536 each answers, how
   many values it writes, and what they are in a new context.
   `fw.gles.environment.<mode>.<format>`: the pixel each of ES 1.1's texture
-  environments makes of a texture of each format. What they run is
-  `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's
+  environments makes of a texture of each format.
+  `fw.gles.buffers.<ES1|ES2>.<kind>`: what mapping, filling and unmapping a
+  buffer says where none is bound, where it was given no data yet or none of it,
+  and of one of sixteen bytes. What they run is `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's
   GPU (docs/graphics.md, "The state").
 - `cases/fw_gles_ground.m` (behaviour), `fw.gles.ground.<format>.<opaque>`: the
   colour seen where a `CAEAGLLayer`'s or a `GLKView`'s picture has an alpha of
@@ -811,6 +813,12 @@ device says before a run; a case under fixed conditions reads none of it.
   (`fw.same.*`), for strings of fifty origins; and of which kind, to be written to or
   not, what each initialiser with a list or a format makes, asked of a class and of
   its mutable twin (`fw.kind.*`; docs/bridge.md, "The kind an initialiser makes").
+- `cases/fw_string_before.m` (device), `fw.before.*`: what a string answers for the
+  character at -1, by how it was made, and for a range that begins there, by each send
+  that takes one and by CoreFoundation's own two functions; and what a deletion, an
+  insertion, a list and a data do with such a place. The one that ends the phone's
+  process is a case of its own (docs/bridge.md, "A place before a string's first
+  character").
 - `cases/fw_asked_last.m` (device), `fw.asked.*`: what a controller that takes the
   landscapes alone is asked and told about the orientation, in order, and how its view,
   the view beside it and the window lie, once the launch is over and after each turn of
@@ -886,6 +894,13 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_parts_changed.m` (device), `fw.changed.*`: what becomes of a page control's dots,
   the segments of a segmented control, a picker's parts, a progress view's pictures and the
   ground of a navigation controller's two bars as an app changes them.
+- `cases/fw_segment_colour.m` (device), `fw.segcolour.*`: what the tint an app gives a segmented
+  control colours, read out of a picture of it: the ground and the word of the chosen segment and
+  of another, by the style, in bars of several colours, in a tinted view, for light colours and
+  with words' colours and a picture given too; and what it answers for its style.
+- `cases/fw_segment_words.m` (behaviour), `fw.segwords.*`: where the word or the picture of
+  each segment lies before a segmented control is laid out, as its own `-layoutSubviews`
+  returns in a subclass's, and after the next layout (docs/uikit.md, "The parts of a control").
 - `cases/fw_search_display.m` (device), `fw.search.*`: what a `UISearchDisplayController`
   does as a search begins, as something is typed and taken out again, as the Search key,
   Cancel and the dark page are pressed, and as an app begins and ends one itself; with

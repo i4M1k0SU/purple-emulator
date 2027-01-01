@@ -336,6 +336,13 @@ in one of ES 2.0:
   colour before to the environment's own by the texture's colour; a dot product
   is one number for the three colours, and `GL_DOT3_RGBA`'s for the alpha as
   well; and the combiner reads black for the colour of a `GL_ALPHA` texture.
+- **What mapping a buffer says.** `glMapBufferOES` maps a whole buffer and only
+  to be written. One with nothing in it -- just bound, or given no bytes -- is
+  mapped as well: where it lies is a null, without an error, and the unmap after
+  it is good. A game draws its particles so while it has none; the error raised
+  here was still there when its next texture looked for one, and the page the
+  game was making was left half made. Before ES 3.0 a mapped buffer takes no new
+  contents, `GL_INVALID_OPERATION`, and stays mapped.
 
 `build/metal_gl_check state` makes the same calls through the bridge on a Mac's
 GPU, and the suite holds what it says to the phone's answers

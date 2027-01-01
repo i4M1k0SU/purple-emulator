@@ -3704,20 +3704,25 @@ enum GuestTransition {
     /// The items settleItems has written in white.
     private static let whitened = NSHashTable<UIBarButtonItem>.weakObjects()
 
+    /// What a view has where nobody gave a tint.
+    private static let systemsTint: UIColor = UIView().tintColor
+
     /// The colour an app of before iOS 7 gave a bar.
     ///
     /// It gave it as the bar's `tintColor`, which has been the colour of what is
     /// written on the bar since: an iPhone 5 on iOS 9 still draws such an app's
     /// bar in it, with the title and the items in white. Read off the bar, where
     /// a nib, an appearance proxy and the app itself all leave it, and told from
-    /// a tint that is only inherited by what the view around it has. Under an
+    /// a tint that is only inherited by what the view around it has -- a window
+    /// nobody gave one has none at all, and passes on the system's. Under an
     /// alert every tint reads as its grey, so what was read before stands. At its
     /// full strength, as the device draws it whatever alpha the app gave it.
     private static func eraTint(of bar: UIView) -> UIColor? {
         guard !Ios32Runtime.guestDrawsBehindItsBars() else { return nil }
         let mark = "ios32BarTint"
         if let around = bar.superview, bar.tintAdjustmentMode != .dimmed {
-            bar.layer.setValue(bar.tintColor == around.tintColor ? nil : bar.tintColor, forKey: mark)
+            let passedOn: UIColor? = around.tintColor
+            bar.layer.setValue(bar.tintColor == passedOn ?? systemsTint ? nil : bar.tintColor, forKey: mark)
         }
         guard let tint = bar.layer.value(forKey: mark) as? UIColor else { return nil }
         return tint.cgColor.alpha < 1 ? tint.withAlphaComponent(1) : tint

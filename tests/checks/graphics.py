@@ -3553,7 +3553,7 @@ def check_the_storage_formats_are_named() -> None:
 
 @tier("anywhere")
 def check_a_whole_buffer_can_be_mapped() -> None:
-    """glMapBufferOES returns the guest a block, not a null.
+    """glMapBufferOES returns the guest a block, not a null, of a buffer that has something in it.
 
     The ES 1.1 spelling maps a whole buffer where glMapBufferRange maps part of
     one, and it used to be refused with a null on two grounds: that serving it
@@ -3575,11 +3575,11 @@ def check_a_whole_buffer_can_be_mapped() -> None:
           and "buffer mapping is not implemented" not in src, True)
     check("...and it asks the backend how big the buffer is",
           "glGetBufferParameteriv(target, GL_BUFFER_SIZE, &size)" in src, True)
-    check("...and the three access enums become the range spelling's bits",
-          "kReadOnly = 0x88B8" in src and "GL_MAP_READ_BIT | GL_MAP_WRITE_BIT" in src,
-          True)
+    check("...once it has mapped it, for a write alone",
+          ("void* host = glMapBufferOES(target, a.u());" in src, "#define glMapBufferOES ios32_glMapBufferOES" in disp),
+          (True, True))
     check("...and the mapping is recorded so the unmap copies it back",
-          "mapped_[bufferBoundTo(target)] = {block, host, static_cast<uint32_t>(size), bits}" in src,
+          "mapped_[bufferBoundTo(target)] = {block, host, static_cast<uint32_t>(size), GL_MAP_WRITE_BIT}" in src,
           True)
     check("the backend answers buffer parameters itself",
           "void ios32_glGetBufferParameteriv" in metal
@@ -3602,8 +3602,8 @@ def check_two_buffers_are_mapped_at_once() -> None:
     drew sixteen times a frame. It showed once the context named
     GL_EXT_map_buffer_range, which is what sends the engine that way.
 
-    New storage and a deletion end a mapping without an unmap, so both let the
-    guest's block go: a buffer left mapped refuses the next map.
+    A deletion ends a mapping without an unmap, and so does new storage in
+    ES 3.0, so both let the guest's block go.
     """
     print("\ntwo buffers are mapped at once")
     src = read_source("core/src/bridge/gles_bridge.mm")
@@ -3619,8 +3619,8 @@ def check_two_buffers_are_mapped_at_once() -> None:
            "forgetMapping(heap, bufferBoundTo(t));" in src,
            "heap.free(it->second.guest);" in src), (True, True, True))
     data = metal[metal.index("void ios32_glBufferData("):]
-    check("...and the backend maps it again",
-          "b.mapped = false;" in data[:data.index("\n}\n")], True)
+    check("...which the backend, before ES 3.0, refuses a mapped one",
+          "if (b.mapped) { setError(GL_INVALID_OPERATION); return; }" in data[:data.index("\n}\n")], True)
     diff = read_source("core/src/gl_diff.mm")
     case = diff[diff.index('cs.push_back({"map-two-buffers-at-once"'):]
     case = case[:case.index("true});")]
@@ -8641,7 +8641,10 @@ def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
     no error, of a name it did not know, one value where there are four, and
     nothing of a colour or a depth asked for as an integer, so a library that
     saves the state it disturbs put back what never was. And GL_BLEND and the
-    combiner's two dot products were drawn as a plain product.
+    combiner's two dot products were drawn as a plain product. A game maps the
+    buffer of its particles while it has none and nothing is in it: a null, and
+    no error, there; the error raised here was taken for the next texture's,
+    and the page it was making was left half made.
 
     The cases are tools/devprobe/cases/fw_gles_state.h, which a device runs as
     devprobe and this machine's GPU as build/metal_gl_check, through the
@@ -8660,9 +8663,10 @@ def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
                  for lines in (said, r.stdout.splitlines()))
     kinds = Counter(k.split(".")[0] for k in want)
     check("every case has its answer", (r.returncode, dict(kinds), sorted(set(want) ^ set(got))),
-          (0, {"enum": 72, "kept": 103, "names": 6, "environment": 65}, []))
+          (0, {"enum": 72, "kept": 103, "names": 6, "environment": 65, "buffers": 32}, []))
     for kind, what in (("enum", "each call takes the values the phone took and refuses the rest with its error"),
-                       ("kept", "each state set is told as the phone told it, as floats, integers and booleans")):
+                       ("kept", "each state set is told as the phone told it, as floats, integers and booleans"),
+                       ("buffers", "a buffer is mapped, filled and unmapped as on the phone, one with nothing in it too")):
         check(what, {k: (got.get(k), want[k]) for k in want if k.startswith(kind) and got.get(k) != want[k]}, {})
 
     def far(k: str) -> int:
@@ -8700,6 +8704,18 @@ def check_what_the_bridge_asks_gl_for_itself_leaves_no_error() -> None:
     if _metal_gl_check_is_fresh():
         _hold_metal_gl_to("quiet", {"quiet": "drew rr.., rr.r, no error"},
                           "the calls traced and a texture drawn between two of them")
+
+
+@tier("mac")
+def check_a_mapping_goes_on_where_new_contents_are_refused() -> None:
+    """What is written through a mapping reaches the buffer, though the buffer was offered new contents meanwhile.
+
+    An iPhone 5 refuses them, GL_INVALID_OPERATION, and the buffer stays mapped. They were taken here, and the block the
+    guest still writes into was given back to its heap.
+    """
+    print("\na mapping goes on where new contents are refused")
+    if _metal_gl_check_is_fresh():
+        _hold_metal_gl_to("mapping", {"mapping": "offered 502, unmap 1 0, holds 33333333"}, "what the buffer holds then")
 
 
 @tier("mac")

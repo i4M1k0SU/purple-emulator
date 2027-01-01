@@ -153,12 +153,7 @@ static Buf* boundBufferFor(GLenum target) {
         default: setError(GL_INVALID_ENUM); return nullptr;
     }
     if (!name) { setError(GL_INVALID_OPERATION); return nullptr; }
-    auto it = s.buffers.find(name);
-    if (it == s.buffers.end() || !it->second.buf) {
-        setError(GL_INVALID_OPERATION);
-        return nullptr;
-    }
-    return &it->second;
+    return &s.buffers[name];
 }
 
 // The switches, asked of the backend that holds them. Nothing routed this
@@ -191,7 +186,7 @@ void ios32_glGetBufferParameteriv(GLenum target, GLenum pname, GLint* params) {
     FORWARD_IF_GL(glGetBufferParameteriv(target, pname, params));
     if (!params) return;
     Buf* b = boundBufferFor(target);
-    if (!b) { setError(GL_INVALID_OPERATION); return; }
+    if (!b) return;
     switch (pname) {
         case GL_BUFFER_SIZE: *params = (GLint)b->size; break;
         case GL_BUFFER_USAGE: *params = (GLint)b->usage; break;
@@ -213,12 +208,18 @@ void* ios32_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length,
     }
     Buf* b = boundBufferFor(target);
     if (!b) return nullptr;
-    if (offset < 0 || length <= 0 || (GLsizeiptr)(offset + length) > (GLsizeiptr)b->size) {
+    constexpr GLbitfield kUnread = GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT |
+                                   GL_MAP_UNSYNCHRONIZED_BIT;
+    constexpr GLbitfield kBits =
+        GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_FLUSH_EXPLICIT_BIT | kUnread;
+    if (offset < 0 || length < 0 || (access & ~kBits) ||
+        (uint64_t)offset + (uint64_t)length > (uint64_t)b->size) {
         setError(GL_INVALID_VALUE);
         return nullptr;
     }
-    if (b->mapped) { setError(GL_INVALID_OPERATION); return nullptr; }
-    if ((access & (GL_MAP_READ_BIT | GL_MAP_WRITE_BIT)) == 0) {
+    const bool reads = access & GL_MAP_READ_BIT, writes = access & GL_MAP_WRITE_BIT;
+    if (b->mapped || !b->size || !(reads || writes) || (reads && (access & kUnread)) ||
+        (!writes && (access & GL_MAP_FLUSH_EXPLICIT_BIT))) {
         setError(GL_INVALID_OPERATION);
         return nullptr;
     }
@@ -227,6 +228,28 @@ void* ios32_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length,
     b->map_length = length;
     b->map_access = access;
     return (uint8_t*)[b->buf contents] + offset;
+}
+
+// GL_OES_mapbuffer's, which maps the whole of a buffer and only to be written.
+// One with nothing in it is mapped as well: where it is is nowhere, a null with
+// no error, and the unmap after it is good. A game draws its particles so while
+// it has none, and took the error this raised for its next texture's.
+void* ios32_glMapBufferOES(GLenum target, GLenum access) {
+    if (!S().active) {
+        if (!es3Current()) return glMapBufferOES(target, access);
+        GLint size = 0;
+        glGetBufferParameteriv(target, GL_BUFFER_SIZE, &size);
+        return glMapBufferRange(target, 0, size, GL_MAP_WRITE_BIT);
+    }
+    Buf* b = boundBufferFor(target);
+    if (!b) return nullptr;
+    if (access != GL_WRITE_ONLY_OES) { setError(GL_INVALID_ENUM); return nullptr; }
+    if (b->mapped) { setError(GL_INVALID_OPERATION); return nullptr; }
+    b->mapped = true;
+    b->map_offset = 0;
+    b->map_length = b->size;
+    b->map_access = GL_MAP_WRITE_BIT;
+    return b->size ? [b->buf contents] : nullptr;
 }
 
 GLboolean ios32_glUnmapBuffer(GLenum target) {

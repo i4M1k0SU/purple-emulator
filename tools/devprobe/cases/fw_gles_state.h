@@ -50,6 +50,8 @@ void glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *poin
 void glTexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
 void glLoadIdentity(void);
 void glScalef(GLfloat x, GLfloat y, GLfloat z);
+void *glMapBufferOES(GLenum target, GLenum access);
+GLboolean glUnmapBufferOES(GLenum target);
 #ifdef __cplusplus
 }
 #endif
@@ -468,5 +470,117 @@ static void FWGLEnvironment(FWGLSay say) {
                                            e ? [NSString stringWithFormat:@", error %x", e] : @""]);
         }
         GL(DeleteTextures)(1, t);
+    }
+}
+
+// ---- a buffer mapped into memory
+//
+// What GL_OES_mapbuffer says of a buffer of each kind: none bound, a name that
+// was given no data yet, one given none of it, and one of sixteen bytes. A
+// step's answer is what the call returned -- a pointer as yes or no -- and its
+// error.
+static NSString *bufferIs(GLenum pname) {
+    GLint is = -7;
+    GL(GetBufferParameteriv)(GL_ARRAY_BUFFER, pname, &is);
+    const GLenum e = GL(GetError)();
+    return e ? [NSString stringWithFormat:@"%x error %x", is, e] : [NSString stringWithFormat:@"%x", is];
+}
+
+static NSString *mapped(GLenum access) {
+    const BOOL there = GL(MapBufferOES)(GL_ARRAY_BUFFER, access) != NULL;
+    const GLenum e = GL(GetError)();
+    return [NSString stringWithFormat:@"%@%@", there ? @"yes" : @"no", e ? [NSString stringWithFormat:@" error %x", e] : @""];
+}
+
+static NSString *unmapped(void) {
+    const int said = GL(UnmapBufferOES)(GL_ARRAY_BUFFER);
+    const GLenum e = GL(GetError)();
+    return [NSString stringWithFormat:@"%d%@", said, e ? [NSString stringWithFormat:@" error %x", e] : @""];
+}
+
+static NSString *raised(void) { return [NSString stringWithFormat:@"%x", GL(GetError)()]; }
+
+static void FWGLBuffers(int which, FWGLSay say) {
+    static const GLubyte bytes[32] = {1, 2, 3, 4, 5, 6, 7, 8};
+    const GLenum kWrite = 0x88B9, kRead = 0x88B8, kBoth = 0x88BA;
+    for (int kind = 0; kind < 4; kind++) {
+        static const char *const kinds[] = {"none", "unfilled", "of-nothing", "of-sixteen"};
+        NSString *const name = [NSString stringWithFormat:@"ES%d.%s", which, kinds[kind]];
+        GLuint b[8] = {0};
+        NSMutableArray *const said = [NSMutableArray array];
+        if (kind) GL(GenBuffers)(1, b);
+        [said addObject:[NSString stringWithFormat:@"is one %d", GL(IsBuffer)(b[0])]];
+        GL(BindBuffer)(GL_ARRAY_BUFFER, b[0]);
+        [said addObject:[NSString stringWithFormat:@"bound %d", GL(IsBuffer)(b[0])]];
+        if (kind > 1) GL(BufferData)(GL_ARRAY_BUFFER, kind == 2 ? 0 : 16, NULL, GL_DYNAMIC_DRAW);
+        [said addObject:[@"made " stringByAppendingString:raised()]];
+        [said addObject:[@"size " stringByAppendingString:bufferIs(0x8764)]];
+        [said addObject:[@"usage " stringByAppendingString:bufferIs(0x8765)]];
+        [said addObject:[@"is mapped " stringByAppendingString:bufferIs(0x88BC)]];
+        [said addObject:[@"unmap " stringByAppendingString:unmapped()]];
+        [said addObject:[@"map " stringByAppendingString:mapped(kWrite)]];
+        [said addObject:[@"is mapped " stringByAppendingString:bufferIs(0x88BC)]];
+        [said addObject:[@"again " stringByAppendingString:mapped(kWrite)]];
+        GL(BufferSubData)(GL_ARRAY_BUFFER, 0, 4, bytes);
+        [said addObject:[@"four bytes into it " stringByAppendingString:raised()]];
+        [said addObject:[@"unmap " stringByAppendingString:unmapped()]];
+        [said addObject:[@"again " stringByAppendingString:unmapped()]];
+        GL(BufferSubData)(GL_ARRAY_BUFFER, 0, 0, bytes);
+        [said addObject:[@"no bytes into it " stringByAppendingString:raised()]];
+        GL(BufferSubData)(GL_ARRAY_BUFFER, 0, 4, bytes);
+        [said addObject:[@"four " stringByAppendingString:raised()]];
+        say(name, [said componentsJoinedByString:@", "]);
+
+        [said removeAllObjects];
+        [said addObject:[@"to read " stringByAppendingString:mapped(kRead)]];
+        [said addObject:[@"unmap " stringByAppendingString:unmapped()]];
+        [said addObject:[@"both " stringByAppendingString:mapped(kBoth)]];
+        [said addObject:[@"unmap " stringByAppendingString:unmapped()]];
+        [said addObject:[@"for 1 " stringByAppendingString:mapped(1)]];
+        [said addObject:[@"unmap " stringByAppendingString:unmapped()]];
+        say([name stringByAppendingString:@".access"], [said componentsJoinedByString:@", "]);
+
+        // New contents under a mapping, and a buffer deleted under one.
+        [said removeAllObjects];
+        [said addObject:[@"map " stringByAppendingString:mapped(kWrite)]];
+        GL(BufferData)(GL_ARRAY_BUFFER, 8, bytes, GL_STATIC_DRAW);
+        [said addObject:[@"given eight " stringByAppendingString:raised()]];
+        [said addObject:[@"size " stringByAppendingString:bufferIs(0x8764)]];
+        [said addObject:[@"is mapped " stringByAppendingString:bufferIs(0x88BC)]];
+        [said addObject:[@"unmap " stringByAppendingString:unmapped()]];
+        [said addObject:[@"map " stringByAppendingString:mapped(kWrite)]];
+        if (kind) GL(DeleteBuffers)(1, b);
+        [said addObject:[@"deleted " stringByAppendingString:raised()]];
+        [said addObject:[@"unmap " stringByAppendingString:unmapped()]];
+        say([name stringByAppendingString:@".renewed"], [said componentsJoinedByString:@", "]);
+        GL(BindBuffer)(GL_ARRAY_BUFFER, 0);
+        while (GL(GetError)()) {
+        }
+
+        // GL_EXT_map_buffer_range's: from, how much, and what for -- 1 to read,
+        // 2 to write, 4 and 8 what was there is not wanted, 0x10 flushed by hand.
+        static const int ranges[][3] = {{0, 0, 2}, {0, 16, 2}, {4, 4, 2}, {4, 16, 2}, {-1, 4, 2}, {0, -1, 2}, {0, 16, 0}, {0, 16, 1}, {0, 16, 3}, {0, 16, 6}, {0, 16, 5}, {0, 16, 0x12},
+                                        {0, 16, 0x11}, {0, 16, 0x40}, {0, 16, 0x42}};
+        if (kind) GL(GenBuffers)(1, b);
+        GL(BindBuffer)(GL_ARRAY_BUFFER, b[0]);
+        if (kind > 1) GL(BufferData)(GL_ARRAY_BUFFER, kind == 2 ? 0 : 16, NULL, GL_DYNAMIC_DRAW);
+        [said removeAllObjects];
+        while (GL(GetError)()) {
+        }
+        for (int i = 0; i < (int)(sizeof ranges / sizeof *ranges); i++) {
+            const int *const r = ranges[i];
+            // No bytes of a buffer that has some ended the phone's driver now and then.
+            if (!r[1] && kind == 3) continue;
+            const BOOL there = GL(MapBufferRangeEXT)(GL_ARRAY_BUFFER, r[0], r[1], r[2]) != NULL;
+            NSString *const e = raised();
+            GL(FlushMappedBufferRangeEXT)(GL_ARRAY_BUFFER, 0, 4);
+            NSString *const flushed = raised();
+            [said addObject:[NSString stringWithFormat:@"%d+%d for %x %@ %@, flushed %@, unmap %@", r[0], r[1], r[2],
+                                                       there ? @"yes" : @"no", e, flushed, unmapped()]];
+        }
+        say([name stringByAppendingString:@".range"], [said componentsJoinedByString:@"; "]);
+        if (kind) GL(DeleteBuffers)(1, b);
+        while (GL(GetError)()) {
+        }
     }
 }

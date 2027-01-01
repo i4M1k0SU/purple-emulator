@@ -1534,9 +1534,14 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
 //
 // Of the first controller of the session alone, which is the one the window
 // turned by, and before the telling that is queued for it. A guest too busy to
-// be asked is asked the next time.
+// be asked is asked the next time. An app given the landscape screen after its
+// launch has its first controller behind it (onGuestControllerViewInItsWindow):
+// taken for one, a library's page that a game put up as the scene was turning,
+// turned a quarter by the library in a window upright in passing, was made
+// 320x480 and level, and what it held came out 640x160.
+static uint64_t decided_in = 0;  // the session whose first controller is settled
+
 static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewController* vc) {
-    static uint64_t decided_in = 0;
     ObjCBridge* const b = g_session->bridge;
     if (decided_in == g_session_number || !b || !vc || !NSThread.isMainThread ||
         ![w isKindOfClass:UIWindow.class] || !guestLinkedBefore(g_session->app.directory, 6.0) ||
@@ -1607,6 +1612,7 @@ static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_
                                                 (__bridge UIViewController*)controller_ptr);
         return;
     }
+    decided_in = g_session_number;
     if (g_asked_controller_rotation) return;
     if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
     NSString* const directory = g_session->app.directory;
@@ -1691,6 +1697,10 @@ static void onGuestWindowShown(void* window_ptr) {
         turnAWindowShownOnTheLandscapeScreen(w);
         return;
     }
+    if (g_session && window_ptr && !screenFollowsOrientation() &&
+        [(__bridge id)window_ptr isKindOfClass:UIWindow.class] &&
+        ((__bridge UIWindow*)window_ptr).rootViewController)
+        decided_in = g_session_number;
     if (!g_session || g_asked_controller_rotation || !window_ptr) return;
     if (screenFollowsOrientation() || guestTurnedItselfAfterAll()) return;
     if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;

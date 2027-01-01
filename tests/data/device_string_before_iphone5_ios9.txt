@@ -1,0 +1,42 @@
+# What an iPhone 5 with iOS 9.0.2 answers for a place before a string's first character, and a list's and a data's
+# (tools/devprobe/cases/fw_string_before.m): what was asked, a tab, the answers. A character's four are at -1, at -2, at
+# the length and one past it; a range's three are of nought, of one and of two from -1, a get's the three units of a buffer
+# that held 7s; a function's two are the character at -1 and two from there. An app linked against SDK 4.3 and one against
+# 7.0 are told the same. A string that can be changed and has no characters ends the process, and is not here.
+char.literal	0; 101; raised; raised
+char.format	18; 6; raised; raised
+char.from	13; 5; raised; raised
+char.to	5; 5; raised; raised
+char.bytes	10; 5; raised; raised
+char.short	0; 48; raised; raised
+char.mutable	23; 0; raised; raised
+char.empty	0; 0; raised; raised
+char.wide	0; 4; raised; raised
+char.wide.mutable	0; 0; raised; raised
+char.255	711; 0; raised; raised
+char.256	0; 0; raised; raised
+char.accented	0; 13; raised; raised
+range.get.narrow	7 7 7; 18 7 7; 18 109 7
+range.sub.narrow	raised; 18; 18 109
+range.find.narrow	raised; raised; raised
+range.replaced.narrow	raised; raised; raised
+range.get.wide	7 7 7; 0 7 7; 0 26085 7
+range.sub.wide	raised; 0; 0 26085
+range.find.wide	raised; raised; raised
+range.replaced.wide	raised; raised; raised
+range.from	raised
+range.to	raised
+c.narrow	18; 18 109 7
+c.mutable	23; 23 111 7
+c.wide	0; 0 26085 7
+c.long	0; 0 108 7
+change.delete.empty	raised
+change.delete.some	raised
+change.replace	raised
+change.insert	raised
+list.at	raised
+list.at.mutable	raised
+list.sub	raised
+list.remove	raised
+data.sub	raised
+data.get	raised

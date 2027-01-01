@@ -994,6 +994,16 @@
         memcpy(ret_buf.data(), &self_again,
                std::min(ret_buf.size(), sizeof self_again));
     }
+    uint64_t before_the_first = 0;
+    if (raised && answeredBeforeTheFirst((void*)receiver, (void*)sel,
+                                         [&](size_t i, void* into) {
+                                             memcpy(into, values[i], cif.arg_types[i]->size);
+                                         },
+                                         &before_the_first)) {
+        [raised autorelease];
+        raised = nil;
+        memcpy(ret_buf.data(), &before_the_first, std::min(ret_buf.size(), sizeof before_the_first));
+    }
     if (raised) {
         NSException* e = [raised autorelease];
         keepAfterRaise(receiver);

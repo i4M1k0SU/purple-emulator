@@ -918,8 +918,8 @@
         // One mapping per buffer, as GL has: a second map of the same buffer
         // is GL_INVALID_OPERATION, which the backend below raises for itself.
         void* host = glMapBufferRange(target, offset, length, access);
-        if (!host || length <= 0) { ret(0); return true; }
-        uint32_t block = heap.alloc(static_cast<uint32_t>(length));
+        if (!host) { ret(0); return true; }
+        uint32_t block = heap.alloc(static_cast<uint32_t>(std::max<GLsizeiptr>(length, 1)));
         if (!block) {
             once("no room in the guest heap for a mapped buffer range");
             glUnmapBuffer(target);
@@ -976,20 +976,10 @@
     case 140:
     if (sym == "_glMapBufferOES" || sym == "_glMapBuffer") {
         GLenum target = a.u();
-        GLenum access = a.u();
+        void* host = glMapBufferOES(target, a.u());
+        if (!host) { ret(0); return true; }
         GLint size = 0;
         glGetBufferParameteriv(target, GL_BUFFER_SIZE, &size);
-        if (size <= 0) { ret(0); return true; }
-        // OES_mapbuffer has three access enums where the range spelling has
-        // bits; ES 1.1 allows only the write one, but all three are mapped so
-        // that a guest which reads gets the bytes rather than an empty block.
-        constexpr GLenum kReadOnly = 0x88B8, kReadWrite = 0x88BA;
-        GLbitfield bits = access == kReadOnly ? GL_MAP_READ_BIT
-                          : access == kReadWrite
-                              ? (GL_MAP_READ_BIT | GL_MAP_WRITE_BIT)
-                              : GL_MAP_WRITE_BIT;
-        void* host = glMapBufferRange(target, 0, size, bits);
-        if (!host) { ret(0); return true; }
         uint32_t block = heap.alloc(static_cast<uint32_t>(size));
         if (!block) {
             once("no room in the guest heap for a mapped buffer");
@@ -998,7 +988,7 @@
             return true;
         }
         memcpy(memory.host(block), host, static_cast<size_t>(size));
-        mapped_[bufferBoundTo(target)] = {block, host, static_cast<uint32_t>(size), bits};
+        mapped_[bufferBoundTo(target)] = {block, host, static_cast<uint32_t>(size), GL_MAP_WRITE_BIT};
         ret(block);
         return true;
     }

@@ -664,8 +664,13 @@
         GLsizeiptr size = a.i();
         uint32_t data = a.u();
         GLenum usage = a.u();
-        if (!mapped_.empty()) forgetMapping(heap, bufferBoundTo(t));
         glBufferData(t, size, ptr(data), usage);
+        // Over with the old contents, where the call took the new ones.
+        if (!mapped_.empty() && mapped_.count(bufferBoundTo(t))) {
+            GLint still = 0;
+            glGetBufferParameteriv(t, GL_BUFFER_MAPPED_OES, &still);
+            if (!still) forgetMapping(heap, bufferBoundTo(t));
+        }
         return true;
     }
     case 39:

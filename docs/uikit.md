@@ -2027,7 +2027,9 @@ its view goes into the window
 is turned to the other landscape where that is the one it accepts, and a view
 that draws with GL is turned there and then, in the upright window, unless the
 controller accepts portrait too, whose view went in upright on the device. The
-window's own turn, as it is shown, takes the quarter rotation off again.
+window's own turn, as it is shown, takes the quarter rotation off again. An app that was
+given the landscape screen after its launch has had its first controller, and what goes
+into a window later, such as a library's page, is left to the turns of its own.
 
 Such an app can stand upright all the same. It sets the status bar to portrait itself
 before its first controller's view goes in, or its plist names nothing and the shape of
@@ -2218,7 +2220,9 @@ A bar the app gave nothing is a choice of the launcher's and not the device's, a
 is leaving out the shading of the time.
 
 The tint is read off the bar, where a nib and an appearance proxy leave it too
-(`eraTint`), and is told from one inherited from the view around it. The items are
+(`eraTint`), and is told from one inherited from the view around it. A window nobody
+gave a tint answers none, and what is right in one has the system's blue, which is no
+colour of the app's. The items are
 given white, and give it back when the bar is no longer such a one. An app
 that gave the tint an alpha of 0, by leaving out the last number, had a bar of the
 right colour on the device; UIKit took the 0 for the items as well here, and drew
@@ -2229,6 +2233,34 @@ the page. Its colour or its picture is put on a view of this side's, the first o
 parts it is told of (`standOnItsGround`; "The parts of a control"), but not where the app had cleared the bar to stand two
 buttons at the end of a navigation bar: with a `-drawRect:` that draws nothing, or a
 style of -1, which a toolbar answers as 7.
+
+### The colour of a segmented control
+
+Since iOS 13 the chosen segment is a white plate and the words are black, whatever
+tint the app gives. An app with labels of its own over the words, which were white on
+the dark plate its tint had made, showed nothing in the segment that was chosen. What
+an iPhone 5 of iOS 9 draws (`fw.segcolour.*`,
+`tools/devprobe/cases/fw_segment_colour.m`):
+
+| the app | on the device | here |
+| --- | --- | --- |
+| before iOS 7, styles 2 and 3, a tint | the tint for the ground, in shades, darker where it is chosen; white words | the tint, flat, at two thirds where it is chosen |
+| ... and the tint is white | grey words | the same, white on the plate |
+| ... none, in a bar with one | the bar's | the same |
+| ... none, in a black bar | black, a dark grey plate, grey words and a white one | the same |
+| ... none at all | blue-grey | as today's UIKit has it |
+| before iOS 7, the other styles | light grey and a blue plate, whatever the tint | as today's UIKit has it |
+| since iOS 7, a tint, its own or passed on to it | the chosen segment filled, its word cut out of it; the others clear, a line around them, their words in the tint | a plate of the tint with a white or a black word, the others' words in the tint, no line |
+| words with attributes of the app's | as it gave them | the same |
+| ... with a colour, and no tint | on the blue plate of the time | on the plate, and the ground, of the time |
+| with a picture for its ground | the picture | the picture |
+
+The colours go into what UIKit has for them: the plate's own tint, the background
+colour and the words' attributes (`Ios32ColourTheSegments`), and the app is told what
+it gave itself of the last two. The style is kept for it, which today's UIKit answers
+as 5 whatever it was given; a nib has it under `UISegmentedControlStyle`. Since
+iOS 26 a control in a bar is of glass and its plate takes no colour: the chosen word
+is in the tint there too.
 
 ### The safe area of a controller put up later
 
@@ -3177,11 +3209,18 @@ One answer is not iOS 9's. An app linked before iOS 5 knew bars that drew their 
 themselves, below every view in them, and put its picture at the very back. iOS 9 has that
 under the ground for such an app too, where nobody sees it; here it is seen.
 
+Another is about the words of a segmented control. UIKit puts the segments in their places in
+the control's `-layoutSubviews` and each word in the middle of its segment in the segment's own,
+which comes after; `tools/devprobe/cases/fw_segment_words.m` read that on iOS 9 as it is today.
+An app of 2010 hides the words and puts labels of its own where they are, in between the two,
+and had them half a segment too far to the left. For an app linked before iOS 7 the words are in
+the middle as the control's own layout returns (`installTheErasSegments`).
+
 What differs besides: a view put between two items is told there and drawn under both, as
 UIKit's items are in one view; the ground is told as a plain image view and the items by
 today's names; the arrow of a bar's back button, the line over a toolbar and the space
 between a toolbar's buttons have no view, and a touch there is not the next button's; the
-tables of a picker are as large as today's; a segment is not coloured by its `tintColor`;
+tables of a picker are as large as today's; a single segment is not coloured by a `tintColor` of its own;
 and the parts of a slider, a switch, a text field and a table's cell are today's.
 `check_what_controls_are_made_of` runs the rules on Mac Catalyst.
 

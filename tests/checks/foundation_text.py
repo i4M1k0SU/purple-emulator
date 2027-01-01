@@ -18,7 +18,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, check, read_source
+from tests.checks.objc_classes import _FOUNDATION_STUB, _class_image
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
 
 
@@ -462,3 +463,180 @@ def check_a_text_names_a_class_as_the_guest_wrote_it() -> None:
           (src.count("textWithGuestNames((void*)said, (void*)obj)"), src.count("textWithGuestNames((void*)era, (void*)obj)"),
            "class_prefix_ = classPrefixFor(path);\n    noteClassPrefix(classPrefix());" in src,
            "installEraDescriptions();\n    installGuestNamesInDescriptions();" in src), (1, 1, True, True))
+
+
+# A program that asks strings for places before their first character. Each function answers one word: a unit, or two of
+# them, the first in the upper half.
+_BEFORE_THE_FIRST = """
+typedef signed char BOOL;
+typedef unsigned short unichar;
+typedef struct _NSRange { unsigned location, length; } NSRange;
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+@end
+@interface NSString : NSObject
++ (id)stringWithFormat:(NSString *)format, ...;
+- (NSString *)stringByPaddingToLength:(unsigned)length withString:(NSString *)with startingAtIndex:(unsigned)at;
+- (unsigned)length;
+- (unichar)characterAtIndex:(unsigned)at;
+- (void)getCharacters:(unichar *)into range:(NSRange)range;
+- (NSString *)substringWithRange:(NSRange)range;
+- (NSString *)substringFromIndex:(unsigned)from;
+- (NSString *)substringToIndex:(unsigned)to;
+- (NSRange)rangeOfString:(NSString *)what options:(unsigned)options range:(NSRange)range;
+@end
+@interface NSMutableString : NSString
++ (id)stringWithString:(NSString *)string;
+- (void)deleteCharactersInRange:(NSRange)range;
+@end
+// The guest's own: what it has before its first is its own business.
+@interface Own : NSString
+@end
+@implementation Own
+- (unsigned)length { return 3; }
+- (unichar)characterAtIndex:(unsigned)at { return 'a' + at; }
+@end
+
+struct literal { void *isa; unsigned flags; const void *units; unsigned length; };
+#define BEFORE ((unsigned)-1)
+static NSRange from(unsigned at, unsigned length) { NSRange r = {at, length}; return r; }
+static NSString *made(void) { return [NSString stringWithFormat:@"%@ %d", @"made by a format", 7]; }
+static NSString *wide(void) { return [NSString stringWithFormat:@"%@%d", @"\u65e5\u672c\u8a9e", 7]; }
+static NSString *padded(unsigned n) { return [@"" stringByPaddingToLength:n withString:@"long " startingAtIndex:0]; }
+static unsigned two(const unichar *b) { return (unsigned)b[0] << 16 | b[1]; }
+static unsigned got(NSString *s, NSRange r) {
+    unichar b[3] = {7, 7, 7};
+    [s getCharacters:b range:r];
+    return b[2] == 7 ? two(b) : 0xbad;
+}
+static unsigned cut(NSString *s, NSRange r) {
+    NSString *const part = [s substringWithRange:r];
+    if ([part length] != r.length) return 0xbad;
+    return r.length == 1 ? [part characterAtIndex:0]
+                         : (unsigned)[part characterAtIndex:0] << 16 | [part characterAtIndex:1];
+}
+
+static NSString *few(void) { return [NSString stringWithFormat:@"%@", @"few"]; }
+unsigned fewOne(void) { return [few() characterAtIndex:BEFORE]; }
+unsigned fewGot(void) { return got(few(), from(BEFORE, 2)); }
+unsigned fewFurther(void) { return got(few(), from(BEFORE - 1, 2)); }
+unsigned fewNegative(void) { return got(few(), from(BEFORE, 0x80000000u)); }
+unsigned fewCut(void) { return cut(few(), from(BEFORE, 2)); }
+unsigned formatOne(void) { return [made() characterAtIndex:BEFORE]; }
+unsigned fromOne(void) { return [[made() substringFromIndex:5] characterAtIndex:BEFORE]; }
+unsigned toOne(void) { return [[made() substringToIndex:5] characterAtIndex:BEFORE]; }
+unsigned mutableOne(void) { return [[NSMutableString stringWithString:@"one that can be changed"] characterAtIndex:BEFORE]; }
+unsigned wideOne(void) { return [wide() characterAtIndex:BEFORE]; }
+unsigned mostOne(void) { return [padded(255) characterAtIndex:BEFORE]; }
+unsigned moreOne(void) { return [padded(300) characterAtIndex:BEFORE]; }
+unsigned getNone(void) { return got(made(), from(BEFORE, 0)); }
+unsigned getOne(void) { return got(made(), from(BEFORE, 1)); }
+unsigned getTwo(void) { return got(made(), from(BEFORE, 2)); }
+unsigned getWide(void) { return got(wide(), from(BEFORE, 2)); }
+unsigned getEarly(void) { return got(made(), from(BEFORE - 2, 1)); }
+unsigned subOne(void) { return cut(made(), from(BEFORE, 1)); }
+unsigned subTwo(void) { return cut(made(), from(BEFORE, 2)); }
+unsigned subWide(void) { return cut(wide(), from(BEFORE, 2)); }
+unsigned subAll(void) { return cut(made(), from(BEFORE, 19)) == 0xbad ? 0xbad : 1; }
+
+// Two literals, and what the image has before the first unit of each.
+static NSString *const narrowLiteral = @"a literal of the image's";
+static NSString *const wideLiteral = @"\u6587\u5b57\u5217";
+unsigned literalAsked(void) { return (unsigned)[narrowLiteral characterAtIndex:BEFORE - 1] << 16 | [narrowLiteral characterAtIndex:BEFORE]; }
+unsigned literalThere(void) {
+    const unsigned char *u = ((const struct literal *)narrowLiteral)->units;
+    return (unsigned)u[-2] << 16 | u[-1];
+}
+unsigned wideAsked(void) { return (unsigned)[wideLiteral characterAtIndex:BEFORE - 1] << 16 | [wideLiteral characterAtIndex:BEFORE]; }
+unsigned wideThere(void) {
+    const unichar *u = ((const struct literal *)wideLiteral)->units;
+    return two(u - 2);
+}
+
+unsigned pastTheEnd(void) { return [made() characterAtIndex:18]; }
+unsigned farBack(void) { return [made() characterAtIndex:0x80000000u]; }
+unsigned subNone(void) { return [[made() substringWithRange:from(BEFORE, 0)] length]; }
+unsigned subEarly(void) { return cut(made(), from(BEFORE - 2, 1)); }
+unsigned subTooLong(void) { return [[made() substringWithRange:from(BEFORE, 20)] length]; }
+unsigned findOne(void) { return [made() rangeOfString:@"a" options:0 range:from(BEFORE, 1)].length; }
+unsigned deleteOne(void) {
+    NSMutableString *const m = [NSMutableString stringWithString:@"abcdef"];
+    [m deleteCharactersInRange:from(BEFORE, 1)];
+    return [m length];
+}
+unsigned ownOne(void) { return cut([[Own alloc] init], from(BEFORE, 1)); }
+"""
+
+
+@tier("mac")
+def check_a_place_before_a_strings_first_character_is_answered() -> None:
+    """A string asked for the character at -1 answers with what lay there, as an iPhone 5 does, and does not raise.
+
+    A place is an NSUInteger and CoreFoundation of the guest's day compared it with the length as a signed number, so that
+    -1 was let by and read the byte before the characters: the string's length, where it is made at run time. A game's
+    wrapping of its dialogue looks at the character before the one it is at, for a line's end, and begins at its first;
+    here it raised out of the frame, and the page of the dialogue was asked for again inside itself at the next touch until
+    the stack ran out. The answers are the phone's (tests/data/device_string_before_iphone5_ios9.txt)."""
+    print("\na place before a string's first character")
+    phone = dict(line.split("\t") for line in
+                 (ROOT / "tests/data/device_string_before_iphone5_ios9.txt").read_text().splitlines() if line[0] != "#")
+
+    def first(what: str) -> int:
+        return int(phone["char." + what].split("; ")[0])
+
+    def units(answer: str, n: int) -> int:
+        words = [int(w) for w in answer.split()]
+        return words[0] if n == 1 else words[0] << 16 | words[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = _FOUNDATION_STUB.replace("dyld_stub_binder ]", "dyld_stub_binder, _objc_alloc, _objc_alloc_init, _objc_msgSend, "
+                                        "_objc_msgSend_stret, ___CFConstantStringClassReference ]").replace(
+            "NSOperation ]", "NSString, NSMutableString ]")
+        image = _class_image(Path(tmp), _BEFORE_THE_FIRST, stub)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: "0x" + addr for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+
+        def says(entry: str) -> object:
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall", at[entry]],
+                               capture_output=True, text=True, errors="replace", timeout=120)
+            word = re.search(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", re.sub(r"\033\[[0-9;]*m", "", r.stdout))
+            if word:
+                return int(word[1].replace("zero", "0"), 0)
+            raised = re.search(r"stopped: .*exception from -\[\S+ (\S+)\]: (.*) out of bounds", r.stdout)
+            if not raised:
+                return r.stdout[-300:]
+            # The refusal is of the send the guest made, and not of one made here to answer it.
+            return "raised" if raised[1] == "getCharacters:range:" or "getCharacters:" not in raised[2] else raised[0]
+        asked = {"formatOne": "format", "fromOne": "from", "toOne": "to", "mutableOne": "mutable", "wideOne": "wide",
+                 "mostOne": "255"}
+        check("the character at -1 is the phone's, by the kind of string",
+              {k: says(k) for k in asked}, {k: first(v) for k, v in asked.items()})
+        check("...and of one whose length is no byte", says("moreOne"), int(phone["c.long"].split("; ")[0]))
+        gets, wides = phone["range.get.narrow"].split("; "), phone["range.get.wide"].split("; ")
+        check("...and so are a run of them from there, of none, of one and of two",
+              [says(k) for k in ("getNone", "getOne", "getTwo", "getWide")],
+              [units(gets[0], 2), units(gets[1], 2), units(gets[2], 2), units(wides[2], 2)])
+        subs = phone["range.sub.narrow"].split("; ")
+        check("...and a string cut out from there",
+              [says(k) for k in ("subOne", "subTwo", "subWide", "subAll")],
+              [units(subs[1], 1), units(subs[2], 2), units(phone["range.sub.wide"].split("; ")[2], 2), 1])
+        check("...and of a string so short that it is in its own pointer here", [says(k) for k in ("fewOne", "fewGot", "fewCut")],
+              [3, 3 << 16 | ord("f"), 3 << 16 | ord("f")])
+        check("...which has nothing further back than its length", says("fewFurther"), 3)
+        there = says("literalThere")
+        check("a literal's is what the image has before it", (says("literalAsked"), there != 0), (there, True))
+        check("...in its own unit", says("wideAsked"), says("wideThere"))
+        check("a run that ends before the first is let by too", says("getEarly"), 7)
+        still = {"pastTheEnd": phone["char.format"].split("; ")[2], "subNone": subs[0],
+                 "findOne": phone["range.find.narrow"].split("; ")[1], "deleteOne": phone["change.delete.some"]}
+        check("what the phone refuses is refused still", {k: says(k) for k in still}, still)
+        check("...and what runs past the end, or lies further back than any string answered for, or is asked of a class of "
+              "the guest's own", [says(k) for k in ("subEarly", "subTooLong", "farBack", "fewNegative", "ownOne")],
+              ["raised"] * 5)
+    # CoreFoundation's own two are answered by a part that is built for a device alone.
+    src = read_source("core/src/bridge/cg_bridge.mm")
+    both = src[src.index('if (sym == "_CFStringGetCharacterAtIndex" || sym == "_CFStringGetCharacters") {'):]
+    both = both[:both.index("// A copy of a container is the same kind of container.")]
+    check("the two functions of CoreFoundation's ask the same of it",
+          ("if (s && at < 0) {\n                ret(objc.unitBeforeTheFirst(s, at));" in both,
+           "for (; at < 0 && n > 0; ++at, --n) *chars++ = objc.unitBeforeTheFirst(s, at);" in both), (True, True))

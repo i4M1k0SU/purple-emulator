@@ -612,7 +612,7 @@
     // -characterAtIndex:, and that raises -- so a text layout that looks for a
     // newline one past each line break its measuring gave it ends the session
     // on a short label. Past the end is answered with nothing (U+0000) instead,
-    // said once.
+    // said once; before the first, with what lay there (unitBeforeTheFirst).
     if (sym == "_CFStringGetCharacterAtIndex" || sym == "_CFStringGetCharacters") {
         ++calls_;
         auto s = static_cast<CFStringRef>(obj(a.u()));
@@ -627,7 +627,9 @@
         };
         if (sym == "_CFStringGetCharacterAtIndex") {
             const CFIndex at = static_cast<int32_t>(a.u());
-            if (!s || at < 0 || at >= len) {
+            if (s && at < 0) {
+                ret(objc.unitBeforeTheFirst(s, at));
+            } else if (!s || at >= len) {
                 if (s) past(at, 1);
                 ret(0);
             } else {
@@ -635,13 +637,14 @@
             }
             return true;
         }
-        const CFIndex at = static_cast<int32_t>(a.u()), n = static_cast<int32_t>(a.u());
+        CFIndex at = static_cast<int32_t>(a.u()), n = static_cast<int32_t>(a.u());
         const uint32_t out = a.u();
-        if (!s || at < 0 || n <= 0 || n > (1 << 24) ||
+        if (!s || n <= 0 || n > (1 << 24) ||
             memory.regionEnd(out) < static_cast<uint64_t>(out) + static_cast<uint64_t>(n) * 2) {
             return true;
         }
         auto* chars = reinterpret_cast<UniChar*>(memory.host(out));
+        for (; at < 0 && n > 0; ++at, --n) *chars++ = objc.unitBeforeTheFirst(s, at);
         const CFIndex inside = std::max<CFIndex>(0, std::min<CFIndex>(n, len - at));
         if (inside > 0) CFStringGetCharacters(s, CFRangeMake(at, inside), chars);
         if (inside < n) {

@@ -487,6 +487,148 @@ static void Ios32PutsIntoAControl(UIView* control, UIView* view) {
     if (ios32HasParts(control) && !Ios32IsABar(control) && !ios32SlotOf(view)) ios32PutAt(view, 1, 0);
 }
 
+// ---- The colours of a segmented control
+//
+// Since iOS 13 the chosen segment is a white plate and every word is black, whatever tint the app
+// gives. iOS 9 (tools/devprobe's fw_segment_colour) draws one of a later app in its tint, the chosen
+// segment filled and the other words written in it. One of before iOS 7, in the two styles made for
+// a bar, has the tint for its ground, darker where it is chosen, and white words; with none of its
+// own the tint of the bar it is in, or black in a black one. The other styles of that time took no
+// colour. So an app that gave one has it here, in what UIKit has for it, and is told what it gave
+// itself of the ground and of the words. One that gave none has today's look, as a bar has, unless
+// it gave the words a colour, which was chosen for the plate iOS had then: white, on blue.
+
+static char kIos32StyleOfSegments, kIos32ColoursOfSegments;
+static bool g_colouring_segments = false;
+// UIKit's own setters. What is heard at the selector of one is noted as the word for this one
+// control, and what the app gave every control by `+appearance` is not put into it any more.
+static IMP g_writes_words_of_segments = nullptr, g_gives_segments_a_ground = nullptr;
+
+// What an app of before iOS 7 is told of the style; today's answers 5 to everyone.
+static NSInteger ios32StyleOfSegments(UISegmentedControl* control) {
+    return [(NSNumber*)objc_getAssociatedObject(control, &kIos32StyleOfSegments) integerValue];
+}
+
+// "tint": the one the control is coloured with, in which case "ground" is the background colour
+// the app itself gave, "words" its attributes by the state, and "where" which kind of bar it is in
+// or look it is of (1: a black bar, whose colour it has; 2: a bar of glass; 3: the plain look of
+// before iOS 7); nil where nothing is coloured.
+static NSMutableDictionary* ios32ColoursOfSegments(UISegmentedControl* control) {
+    return objc_getAssociatedObject(control, &kIos32ColoursOfSegments);
+}
+
+// The tint a view of the kind has by itself.
+static UIColor* ios32TintOfAKind(Class kind) {
+    const bool was = g_colouring_segments;
+    g_colouring_segments = true;
+    UIColor* const tint = ((UIView*)[[[kind alloc] init] autorelease]).tintColor;
+    g_colouring_segments = was;
+    return [tint retain];
+}
+
+// The tint given to the view itself, told from its kind's and from one only passed on to it.
+static UIColor* ios32TintGivenTo(UIView* view, UIColor* kinds) {
+    UIColor* const tint = view.tintColor;
+    return [tint isEqual:kinds] || [tint isEqual:view.superview.tintColor] ? nil : tint;
+}
+
+// The app's own attributes of the words, by the state.
+static NSMutableDictionary* ios32WordsOfSegments(UISegmentedControl* control) {
+    NSMutableDictionary* words = ios32ColoursOfSegments(control)[@"words"];
+    if (words) return words;
+    words = [NSMutableDictionary dictionary];
+    const bool was = g_colouring_segments;
+    g_colouring_segments = true;
+    for (NSNumber* state in @[ @(UIControlStateNormal), @(UIControlStateSelected) ])
+        words[state] = [control titleTextAttributesForState:state.unsignedIntegerValue];
+    g_colouring_segments = was;
+    return words;
+}
+
+static UIColor* ios32TintOfSegments(UISegmentedControl* control, bool old, int& where) {
+    static UIColor *const controls = ios32TintOfAKind(UISegmentedControl.class), *const bars = ios32TintOfAKind(UINavigationBar.class);
+    where = 0;
+    if ([control backgroundImageForState:UIControlStateNormal barMetrics:UIBarMetricsDefault]) return nil;
+    UIView* bar = control.superview;
+    while (bar && ![bar isKindOfClass:UINavigationBar.class] && ![bar isKindOfClass:UIToolbar.class]) bar = bar.superview;
+    bool written = false;
+    for (NSDictionary* of in ios32WordsOfSegments(control).allValues) written = written || of[NSForegroundColorAttributeName];
+    if (!old) {
+        // Since iOS 26 a control in a bar is of glass, whose chosen segment takes no colour.
+        if (@available(iOS 26.0, macCatalyst 26.0, *)) where = bar ? 2 : 0;
+        return [control.tintColor isEqual:controls] && !written ? nil : control.tintColor;
+    }
+    if (ios32StyleOfSegments(control) != 2 && ios32StyleOfSegments(control) != 3) {
+        where = written ? 3 : 0;
+        return written ? [UIColor colorWithWhite:0.87 alpha:1] : nil;
+    }
+    UIColor* tint = ios32TintGivenTo(control, controls);
+    if (!tint && bar) tint = ios32TintGivenTo(bar, bars);
+    if (!tint && bar && (((UINavigationBar*)bar).barStyle == UIBarStyleBlack || ((UINavigationBar*)bar).barStyle == UIBarStyleBlackTranslucent)) {
+        where = 1;
+        tint = UIColor.blackColor;
+    }
+    if (!tint && written) tint = [UIColor colorWithRed:0.47 green:0.6 blue:0.67 alpha:1];
+    return tint && CGColorGetAlpha(tint.CGColor) < 1 ? [tint colorWithAlphaComponent:1] : tint;
+}
+
+static void ios32WriteTheSegmentsWords(UISegmentedControl* control, bool old) {
+    NSMutableDictionary* const kept = ios32ColoursOfSegments(control);
+    UIColor* const tint = kept[@"tint"];
+    const int where = [kept[@"where"] intValue];
+    NSDictionary* const words = kept[@"words"];
+    NSDictionary *const all = words[@(UIControlStateNormal)], *const chosen = words[@(UIControlStateSelected)];
+    NSMutableDictionary *const normal = [NSMutableDictionary dictionary], *const selected = [NSMutableDictionary dictionary];
+    if (tint) {
+        CGFloat r = 0, g = 0, b = 0;
+        const double light = [tint getRed:&r green:&g blue:&b alpha:nullptr] ? 0.3 * r + 0.59 * g + 0.11 * b : 0;
+        UIColor *word = tint, *plates = light > 0.6 ? UIColor.blackColor : UIColor.whiteColor;
+        if (old) {
+            // Grey on white, and where a black bar's black is under it.
+            word = where ? [UIColor colorWithWhite:where == 1 ? 0.53 : 0.47 alpha:1] : light > 0.95 ? [UIColor colorWithWhite:0.73 alpha:1] : UIColor.whiteColor;
+            plates = UIColor.whiteColor;
+        } else if (where == 2) {
+            plates = tint;
+        }
+        normal[NSForegroundColorAttributeName] = word;
+        selected[NSForegroundColorAttributeName] = plates;
+        [normal addEntriesFromDictionary:all ?: @{}];
+        [selected addEntriesFromDictionary:all ?: @{}];
+        [selected addEntriesFromDictionary:chosen ?: @{}];
+    }
+    auto const write = (void (*)(id, SEL, id, UIControlState))g_writes_words_of_segments;
+    write(control, @selector(setTitleTextAttributes:forState:), tint ? normal : all, UIControlStateNormal);
+    write(control, @selector(setTitleTextAttributes:forState:), tint ? selected : chosen, UIControlStateSelected);
+}
+
+// After anything that may have changed it. Under a dialogue every tint reads as its grey: what was
+// read before stands.
+static void Ios32ColourTheSegments(UISegmentedControl* control) {
+    if (g_colouring_segments || control.tintAdjustmentMode == UIViewTintAdjustmentModeDimmed) return;
+    const bool old = guestLinkedSdkTold() < 7.0;
+    int where = 0;
+    UIColor* const tint = ios32TintOfSegments(control, old, where);
+    NSMutableDictionary* kept = ios32ColoursOfSegments(control);
+    if (tint ? [tint isEqual:kept[@"tint"]] && where == [kept[@"where"] intValue] : !kept) return;
+    if (!kept) {
+        objc_setAssociatedObject(control, &kIos32ColoursOfSegments, kept = [NSMutableDictionary dictionary], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        kept[@"words"] = ios32WordsOfSegments(control);
+        g_colouring_segments = true;
+        kept[@"ground"] = control.backgroundColor;
+        g_colouring_segments = false;
+    }
+    kept[@"tint"] = tint;
+    kept[@"where"] = @(where);
+    UIColor* plate = where == 1 ? [UIColor colorWithWhite:0.27 alpha:1] : where == 3 ? [UIColor colorWithRed:0.33 green:0.53 blue:0.93 alpha:1] : tint;
+    CGFloat r = 0, g = 0, b = 0;
+    if (old && !where && [tint getRed:&r green:&g blue:&b alpha:nullptr])
+        plate = [UIColor colorWithRed:r * 2 / 3 green:g * 2 / 3 blue:b * 2 / 3 alpha:1];
+    control.selectedSegmentTintColor = plate;
+    ((void (*)(id, SEL, id))g_gives_segments_a_ground)(control, @selector(setBackgroundColor:), tint && old ? tint : kept[@"ground"]);
+    ios32WriteTheSegmentsWords(control, old);
+    if (!tint) objc_setAssociatedObject(control, &kIos32ColoursOfSegments, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 // ---- The dots of a page control
 //
 // A view each, in the control itself: before iOS 7 an image view of six points, ten from the

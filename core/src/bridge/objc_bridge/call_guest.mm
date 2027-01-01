@@ -1764,6 +1764,97 @@ static void installTheErasDots(void) {
     }));
 }
 
+// The words of a segmented control stand in the middle of their segments as UIKit's own
+// -layoutSubviews of it returns, for an app of before iOS 7. Today's lays the segments out there
+// and the word of each in that segment's own layout, which comes later: a control that puts labels
+// of its own over the words, and reads in between where they are, had each half a segment too far
+// to the left. iOS 9 is no better (tools/devprobe's fw_segment_words), and is not followed in it:
+// the app was drawn on a phone where its labels were where the words had been.
+//
+// And its colours are what the app gave it (Ios32ColourTheSegments).
+static void installTheErasSegments(void) {
+    Class const segments = [UISegmentedControl class];
+    auto const apps = ^bool(UISegmentedControl* control) {
+        return ofTheClassOrTheGuests(control, [UISegmentedControl class]) && madeForTheGuest(control);
+    };
+    SEL const lay = @selector(layoutSubviews);
+    IMP const lays = uikitsOwn(segments, lay);
+    putInPlace(segments, lay, imp_implementationWithBlock(^(UISegmentedControl* self) {
+        const bool its = apps(self);
+        if (its) Ios32ColourTheSegments(self);
+        ((void (*)(id, SEL))lays)(self, lay);
+        if (!(guestLinkedSdkTold() < 7.0) || !its) return;
+        // A segment that is next in the pass this one belongs to waits for no layout any more,
+        // and has had none.
+        for (UIView* one in ios32PartsOfSegments(self)) {
+            [one setNeedsLayout];
+            [one layoutIfNeeded];
+        }
+    }));
+    SEL const changed = @selector(tintColorDidChange);
+    IMP const changes = uikitsOwn(segments, changed);
+    putInPlace(segments, changed, imp_implementationWithBlock(^(UISegmentedControl* self) {
+        ((void (*)(id, SEL))changes)(self, changed);
+        if (apps(self)) Ios32ColourTheSegments(self);
+    }));
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    SEL const style = @selector(setSegmentedControlStyle:), styled = @selector(segmentedControlStyle);
+#pragma clang diagnostic pop
+    IMP const styles = uikitsOwn(segments, style), says = uikitsOwn(segments, styled);
+    auto const note = ^(UISegmentedControl* control, NSInteger now) {
+        objc_setAssociatedObject(control, &kIos32StyleOfSegments, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        Ios32ColourTheSegments(control);
+    };
+    putInPlace(segments, style, imp_implementationWithBlock(^(UISegmentedControl* self, NSInteger now) {
+        ((void (*)(id, SEL, NSInteger))styles)(self, style, now);
+        if (guestLinkedSdkTold() < 7.0 && apps(self)) note(self, now);
+    }));
+    putInPlace(segments, styled, imp_implementationWithBlock(^NSInteger(UISegmentedControl* self) {
+        return guestLinkedSdkTold() < 7.0 && apps(self) ? ios32StyleOfSegments(self) : ((NSInteger (*)(id, SEL))says)(self, styled);
+    }));
+    SEL const coded = @selector(initWithCoder:);
+    IMP const codes = uikitsOwn(segments, coded);
+    putInPlace(segments, coded, imp_implementationWithBlock(^id(id self, NSCoder* coder) {
+        UISegmentedControl* const made = ((id (*)(id, SEL, id))codes)(self, coded, coder);
+        if (made && guestLinkedSdkTold() < 7.0 && apps(made) && coder.allowsKeyedCoding)
+            note(made, [coder decodeIntegerForKey:@"UISegmentedControlStyle"]);
+        return made;
+    }));
+    // What the app is told of the ground and the words, while the control is coloured, is its own.
+    SEL const ground = @selector(setBackgroundColor:), grounded = @selector(backgroundColor);
+    IMP const grounds = uikitsOwn(segments, ground), lies = uikitsOwn(segments, grounded);
+    g_gives_segments_a_ground = grounds;
+    putInPlace(segments, ground, imp_implementationWithBlock(^(UISegmentedControl* self, UIColor* now) {
+        NSMutableDictionary* const kept = ios32ColoursOfSegments(self);
+        if (kept) kept[@"ground"] = now;
+        if (!kept || !(guestLinkedSdkTold() < 7.0)) ((void (*)(id, SEL, id))grounds)(self, ground, now);
+    }));
+    putInPlace(segments, grounded, imp_implementationWithBlock(^UIColor*(UISegmentedControl* self) {
+        NSMutableDictionary* const kept = g_colouring_segments ? nil : ios32ColoursOfSegments(self);
+        return kept ? kept[@"ground"] : ((id (*)(id, SEL))lies)(self, grounded);
+    }));
+    SEL const word = @selector(setTitleTextAttributes:forState:), worded = @selector(titleTextAttributesForState:);
+    IMP const writes = uikitsOwn(segments, word), reads = uikitsOwn(segments, worded);
+    g_writes_words_of_segments = writes;
+    putInPlace(segments, word, imp_implementationWithBlock(^(UISegmentedControl* self, NSDictionary* now, UIControlState state) {
+        NSMutableDictionary* const kept = ios32ColoursOfSegments(self);
+        if (kept && (state == UIControlStateNormal || state == UIControlStateSelected))
+            kept[@"words"][@(state)] = now;
+        else
+            ((void (*)(id, SEL, id, UIControlState))writes)(self, word, now, state);
+        if (!apps(self)) return;
+        Ios32ColourTheSegments(self);
+        if (ios32ColoursOfSegments(self)) ios32WriteTheSegmentsWords(self, guestLinkedSdkTold() < 7.0);
+    }));
+    putInPlace(segments, worded, imp_implementationWithBlock(^NSDictionary*(UISegmentedControl* self, UIControlState state) {
+        NSMutableDictionary* const kept = g_colouring_segments ? nil : ios32ColoursOfSegments(self);
+        if (!kept || (state != UIControlStateNormal && state != UIControlStateSelected))
+            return ((id (*)(id, SEL, UIControlState))reads)(self, worded, state);
+        return kept[@"words"][@(state)];
+    }));
+}
+
 static void installTheErasButtons(void);
 static void installTheErasTextSizes(void);
 static void installWhatAToolbarHolds(void);
@@ -1806,6 +1897,7 @@ static void installEraUIKitDefaults(void) {
         installTheSearchBarsParts();
         for (Class bar : {[UINavigationBar class], [UIToolbar class], [UITabBar class]}) installTheBarsParts(bar);
         installTheErasDots();
+        installTheErasSegments();
         installTheErasButtons();
         installTheErasTextSizes();
 
