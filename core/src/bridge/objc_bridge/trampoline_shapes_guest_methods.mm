@@ -66,6 +66,9 @@ struct Trampoline {
     // An accessor that is not on its class, where a framework's has the name:
     // key-value coding alone calls it. See keyed_accessors.mm.
     bool by_key_only = false;
+    // A method whose name its framework took after the guest was built: the
+    // framework's class whose own the framework is given. See calledByUIKitItself.
+    Class taken_from = nil;
     // Asked by Foundation with a lock of its own held. See askedUnderALock.
     bool under_a_lock = false;
     // The guest Block_literal this stands for, and zero for a method. The

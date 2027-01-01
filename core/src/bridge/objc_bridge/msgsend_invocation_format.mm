@@ -88,6 +88,45 @@ bool ios32LetsAThreadRunOn(id receiver, SEL sel, NSException* raised) {
     return true;
 }
 
+// UIKit's refusal to put a view into the one it is the mask of. Up to iOS 18 it went in
+// and was the mask no more, so the mask is taken off by UIKit's own setter and the view
+// put in again. Read by what the receiver's mask is and not by the text, which names two
+// views. The phone's -maskView goes on naming it, and ours does not: UIKit would refuse
+// the next view that is put in. See docs/bridge.md, "A name the framework took since".
+bool ios32TakesItsMaskIn(id receiver, SEL sel, NSException* raised,
+                         const std::function<void(size_t, void*)>& argument) {
+#if TARGET_OS_IPHONE
+    const bool puts_in = sel == @selector(addSubview:) || sel == @selector(insertSubview:atIndex:) ||
+                         sel == @selector(insertSubview:belowSubview:) || sel == @selector(insertSubview:aboveSubview:);
+    if (!puts_in || !raised || ![receiver isKindOfClass:UIView.class]) return false;
+    UIView* view = nil;
+    argument(2, &view);
+    const SEL get = @selector(maskView), set = @selector(setMaskView:);
+    if (!view || ((id (*)(id, SEL))class_getMethodImplementation(UIView.class, get))(receiver, get) != view) return false;
+    Class framework = object_getClass(receiver);
+    ios32::ObjCBridge* const bridge = ios32::ObjCBridge::live();
+    while (bridge && bridge->isSynthesisedClass((const void*)framework)) framework = class_getSuperclass(framework);
+    const IMP puts = class_getMethodImplementation(framework, sel);
+    [[view retain] autorelease];
+    ((void (*)(id, SEL, id))class_getMethodImplementation(UIView.class, set))(receiver, set, nil);
+    if (sel == @selector(addSubview:)) {
+        ((void (*)(id, SEL, id))puts)(receiver, sel, view);
+    } else {
+        uintptr_t place = 0;  // an index or a view: one register either way
+        argument(3, &place);
+        ((void (*)(id, SEL, id, uintptr_t))puts)(receiver, sel, view, place);
+    }
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true))
+        NSLog(@"ios32: -[%s %s] with the receiver's own mask; it is the mask no more and goes in",
+              class_getName(object_getClass(receiver)), sel_getName(sel));
+    return true;
+#else
+    (void)receiver; (void)sel; (void)raised; (void)argument;
+    return false;
+#endif
+}
+
 // What CoreFoundation of the guest's day read before a string's first character: whatever
 // was there. A constant of an image's has the image's own bytes before it; a string of
 // 8-bit characters made at run time, mutable or not, has its length in a byte, nought where
@@ -1428,6 +1467,12 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
         raised = again;
     }
     if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {
+        [raised autorelease];
+        raised = nil;
+    }
+    if (raised && ios32TakesItsMaskIn(receiver, sel, raised, [&](size_t i, void* into) {
+            [inv getArgument:into atIndex:static_cast<NSInteger>(i)];
+        })) {
         [raised autorelease];
         raised = nil;
     }

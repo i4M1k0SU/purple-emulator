@@ -140,6 +140,16 @@ void trampolineEntry(ffi_cif* cif, void* ret, void** avalues, void* user) {
 
 static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* user) {
     Trampoline* t = static_cast<Trampoline*>(user);
+#if TARGET_OS_IPHONE
+    if (t->taken_from) {
+        const bool object = cif->nargs > 2 && encodedArgType(t->encoding.c_str(), 0) == '@';
+        if (calledByUIKitItself(object ? *static_cast<id*>(avalues[2]) : nil)) {
+            const IMP own = class_getMethodImplementation(t->taken_from, sel_registerName(t->selector.c_str()));
+            ffi_call(cif, FFI_FN(own), ret, avalues);
+            return;
+        }
+    }
+#endif
     // What a queue calls, an operation's block or its own body, runs after the
     // main queue's blocks whose places were ahead of it. Nothing else is held
     // to that: a framework can ask a guest's object about itself with a lock
@@ -816,12 +826,20 @@ int ObjCBridge::addGuestMethods(void* cls_v, uint32_t method_list, bool class_me
         else if (host_above) m = class_getInstanceMethod(host_above, sel);
         if (m) native_enc = method_getTypeEncoding(m);
         // Unless it is another method for all its name. See keyed_accessors.mm.
-        const bool by_key_only = !class_methods && accessorOfAnotherKind(name, native_enc, enc);
-        if (by_key_only) {
+        Method theirs = !class_methods && host_above ? class_getInstanceMethod(host_above, sel) : nullptr;
+        const unsigned taken_in = theirs ? versionThatTookTheName(host_above, name) : 0;
+        const bool by_key_only =
+            !class_methods && (accessorOfAnotherKind(name, native_enc, enc) ||
+                               (taken_in && !enc.empty() && isAnAccessor(name, method_getTypeEncoding(theirs))));
+        const bool to_a_framework = category && !isSynthesisedClass((const void*)cls);
+        if (taken_in)
+            NSLog(@"ios32: -[%s %s] (%s) has a name its framework took in iOS %u (%s); %s",
+                  class_getName(cls), name.c_str(), enc.c_str(), taken_in, method_getTypeEncoding(theirs),
+                  by_key_only || to_a_framework ? "the framework's stays on the class" : "the framework calls its own");
+        else if (by_key_only)
             NSLog(@"ios32: -[%s %s] (%s) is not the framework's (%s), which stays on the class",
                   class_getName(cls), name.c_str(), enc.c_str(), native_enc);
-            if (category && !isSynthesisedClass((const void*)cls)) continue;
-        }
+        if (to_a_framework && (by_key_only || taken_in)) continue;
         // A protocol's declaration where no class has one: see
         // hostAgreedEncoding. This is the delegate case, and it is most of
         // what a guest of this era registers.
@@ -892,6 +910,7 @@ int ObjCBridge::addGuestMethods(void* cls_v, uint32_t method_list, bool class_me
         t->cxx_structors = name == ".cxx_destruct" || name == ".cxx_construct";
         t->plain_retain = !class_methods && name == "retain";
         t->by_key_only = by_key_only;
+        if (taken_in && !by_key_only) t->taken_from = host_above;
         t->under_a_lock = askedUnderALock(name);
 
         if (!prepareTrampoline(t, 2)) {
@@ -904,7 +923,7 @@ int ObjCBridge::addGuestMethods(void* cls_v, uint32_t method_list, bool class_me
             continue;
         }
         if (by_key_only) {
-            noteKeyedAccessor(target, name, t->code);
+            noteKeyedAccessor(target, name, enc, t->code);
             keyed = true;
             realm.imps[{(const void*)target, (const void*)sel}] = t;
             realm.by_code[t->code] = t;

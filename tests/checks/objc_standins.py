@@ -4993,6 +4993,9 @@ struct ObjCBridge {
     void aViewIsTakenOut(void*) {}
     void forgetWhoWent() {}
     bool heardItGo(const void*) { return true; }
+    const void* came = nullptr;
+    void forgetWhoCame() { came = nullptr; }
+    bool heardItCome(const void* c) { return came == c; }
 };
 static double guestLinkedSdkTold() { return 4.3; }
 static void Ios32AGuestTurnsAView(PlainWindow* w) { g_placed += w != nil; }
@@ -5018,6 +5021,22 @@ static void Ios32TakesTheTransitionOut(UIView*) {}
 }
 - (BOOL)isBeingDismissed {
     return self.going;
+}
+@end
+
+// A root that says what it is told of its appearance.
+@interface Told : Shown
+@end
+static std::string g_told;
+@implementation Told
+- (void)beginAppearanceTransition:(BOOL)appears animated:(BOOL)a {
+    g_told += appears ? "comes" : "goes";
+}
+- (void)endAppearanceTransition {
+    g_told += ", ended";
+}
+- (UIViewController*)presentedViewController {
+    return self.by;
 }
 @end
 
@@ -5105,6 +5124,40 @@ int main() {
         taken("one of a window of the launcher's goes", turned, "removeFromSuperview");
         [turned removeFromSuperview];
         taken("one in no window goes", turned, "removeFromSuperview");
+        // The root's own view, taken out before and put in again.
+        Told* const root = [[Told alloc] init];
+        w.rootViewController = root;
+        auto put = ^(const char* what, UIView* into, UIView* v, const char* sel, void (^uikit)(void)) {
+            g_told = "nothing";
+            {
+                GuestMovesARoot m(*b, into, sel, v);
+                g_told.clear();
+                [into addSubview:v];
+                if (uikit) uikit();
+            }
+            printf("%s: %s\n", what, g_told.empty() ? "nothing" : g_told.c_str());
+            [v removeFromSuperview];
+        };
+        put("the root's view is put back", w, root.view, "addSubview:", nil);
+        put("...by another send, below a view", w, root.view, "insertSubview:atIndex:", nil);
+        put("...into a view in the window", straight, root.view, "addSubview:", nil);
+        put("...and UIKit says so itself", w, root.view, "addSubview:", ^{ b->came = root; });
+        put("the root's view is put back once more", w, root.view, "addSubview:", nil);
+        UIView* const holder = [[UIView alloc] init];
+        [holder addSubview:root.view];
+        put("the view that holds it is put in", w, holder, "addSubview:", nil);
+        [root.view removeFromSuperview];
+        put("another's view is put in", w, [[UIView alloc] init], "addSubview:", nil);
+        root.by = [[Shown alloc] init];
+        put("a page is up over the root", w, root.view, "addSubview:", nil);
+        root.by = nil;
+        [w addSubview:root.view];
+        put("the root's view is moved within it", straight, root.view, "addSubview:", nil);
+        w.hidden = YES;
+        put("the window is hidden", w, root.view, "addSubview:", nil);
+        w.hidden = NO;
+        w.rootViewController = nil;
+        put("the window has no root", w, root.view, "addSubview:", nil);
     }
     return 0;
 }
@@ -5147,6 +5200,14 @@ def check_the_view_a_page_went_over_comes_back_turned() -> None:
                                  "one in no window goes")],
           ["window placed 1, looked through 0", "window placed 1, looked through 1"]
           + ["window placed 0, looked through 0"] * 4)
+    # An iPhone 5 tells it so each time (fw.putback.*), and today's UIKit says nothing of a root's view.
+    check("the root's controller is told that it appears as the guest puts its view back, where UIKit says nothing",
+          [said.get(k) for k in ("the root's view is put back", "...by another send, below a view", "...into a view in the window",
+                                 "the root's view is put back once more", "the view that holds it is put in")],
+          ["comes, ended"] * 5)
+    check("...and not where UIKit does, nor for a view that is no root's, was not out or is not shown",
+          [said.get(k) for k in ("...and UIKit says so itself", "another's view is put in", "the root's view is moved within it",
+                                 "a page is up over the root", "the window is hidden", "the window has no root")], ["nothing"] * 6)
 
 
 @tier("anywhere")
@@ -10142,6 +10203,7 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
                    cut("static void ios32PutAt(UIView* v,") +
                    parts[parts.index("// On a picker: the views made for"):parts.index("static NSArray* ios32PartsOfAPicker(")] + section)
         section += "static void installWhatAToolbarHolds(void) {}\nstatic void installTheBarsAtTheFoot(void) {}\n"  # _FOOT_BAR_DRIVER
+        section += "void installTheViewsOfABar(void) {}\n"  # _BARS_VIEW_DRIVER
         section += cut("// UIButtonTypeRoundedRect was a white button with a grey edge", until="}  // namespace\n")
         section += cut("// Before iOS 7 a text was as many lines as it took", until="}  // namespace\n")
         header = read_source("core/include/ios32/objc_bridge.h")
@@ -10234,6 +10296,7 @@ struct ObjCBridge {
                class_getMethodImplementation(UIViewController.class, said);
     }
     void noteItGoes(const void *) {}
+    void noteItComes(const void *) {}
 };
 static ObjCBridge the_bridge, *g_bridge = &the_bridge;
 @@CUT@@
@@ -20349,3 +20412,475 @@ def check_the_keyboard_comes_up_in_any_window() -> None:
     check("the hook is put in with the era's others", _in_order_text(
         _part(call, "static void installEraUIKitDefaults(void) {"), "if (!eraUIKitWanted()) return;",
         "installTheKeyboardInAnyWindow();"), True)
+
+
+_ITS_OWN_CALL_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <dlfcn.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <ptrauth.h>
+#include <atomic>
+#include <functional>
+#include <string>
+@interface Guest : UIView
+@end
+static double g_linked;
+static double guestLinkedSdkTold() { return g_linked; }
+static unsigned versionThatTook(const char* cls, const char* name) { return !strcmp(cls, "UIView") && !strcmp(name, "role") ? 17 : 0; }
+//@@TOOK@@
+namespace ios32 {
+struct ObjCBridge {
+    static ObjCBridge* live() { static ObjCBridge b; return &b; }
+    bool isSynthesisedClass(const void* c) { return c == (const void*)Guest.class; }
+};
+}
+//@@CALLER@@
+//@@MASK@@
+static int g_itself;
+static id g_first;
+static int g_adds;
+@implementation Guest
+- (void)layoutSubviews { g_itself = calledByUIKitItself(g_first); }
+- (void)addSubview:(UIView*)view { ++g_adds; [super addSubview:view]; }
+@end
+static void say(const char* what, int value) { printf("%s: %d\n", what, value); }
+static void asked(const char* what, void (^how)(Guest*)) {
+    Guest* const view = [[Guest alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+    g_itself = -1;
+    how(view);
+    say(what, g_itself);
+}
+static void put(const char* what, SEL sel, Class of) {
+    UIView* const view = [[of alloc] init];
+    UIView* const mask = [UIView new];
+    UIView* const other = [UIView new];
+    [view addSubview:other];
+    view.maskView = mask;
+    const uintptr_t beside = sel == @selector(insertSubview:atIndex:) ? 0 : (uintptr_t)other;
+    const int before = g_adds;
+    bool taken = false, raised = false;
+    @try {
+        ((void (*)(id, SEL, id, uintptr_t))class_getMethodImplementation(UIView.class, sel))(view, sel, mask, beside);
+    } @catch (NSException* e) {
+        raised = true;
+        taken = ios32TakesItsMaskIn(view, sel, e, [&](size_t i, void* into) {
+            if (i == 2) *(id*)into = mask;
+            if (i == 3) *(uintptr_t*)into = beside;
+        });
+    }
+    printf("%s: raised %d, taken %d, at %ld of %lu, mask %d, adds %d\n", what, raised, taken, (long)[view.subviews indexOfObject:mask],
+           (unsigned long)view.subviews.count, view.layer.mask != nil, g_adds - before);
+}
+int main() {
+    @autoreleasepool {
+        auto took = [](const char* what, double linked, Class cls, const char* name) {
+            g_linked = linked;
+            say(what, versionThatTookTheName(cls, name));
+        };
+        took("a name from above it", 9.3, UIButton.class, "role");
+        took("...for an app that knew it", 17.0, UIButton.class, "role");
+        took("a view's mask", 7.1, UIButton.class, "maskView");
+        took("...and its setter", 7.1, UIView.class, "setMaskView:");
+        took("...for an app that knew it too", 8.0, UIButton.class, "maskView");
+        took("a mask of another's", 7.1, CALayer.class, "maskView");
+        took("an old name", 3.0, UIButton.class, "center");
+        asked("a layout of UIKit's", ^(Guest* v) { [v setNeedsLayout]; [v layoutIfNeeded]; });
+        asked("the app's own call", ^(Guest* v) { [v layoutSubviews]; });
+        asked("a perform", ^(Guest* v) { [v performSelector:@selector(layoutSubviews)]; });
+        asked("a list's", ^(Guest* v) { [@[v] makeObjectsPerformSelector:@selector(layoutSubviews)]; });
+        asked("a timer's", ^(Guest* v) {
+            [[NSTimer timerWithTimeInterval:1 target:v selector:@selector(layoutSubviews) userInfo:nil repeats:NO] fire];
+        });
+        asked("a control's action", ^(Guest* v) {
+            [(UIApplication*)class_createInstance(UIApplication.class, 0) sendAction:@selector(layoutSubviews) to:v from:nil forEvent:nil];
+        });
+        asked("with a gesture", ^(Guest* v) { g_first = [UITapGestureRecognizer new]; [v setNeedsLayout]; [v layoutIfNeeded]; });
+        put("added", @selector(addSubview:), UIView.class);
+        put("at an index", @selector(insertSubview:atIndex:), UIView.class);
+        put("below another", @selector(insertSubview:belowSubview:), UIView.class);
+        put("above another", @selector(insertSubview:aboveSubview:), UIView.class);
+        put("added to a guest's", @selector(addSubview:), Guest.class);
+        UIView* const view = [UIView new];
+        view.maskView = [UIView new];
+        bool taken = true;
+        @try { [view addSubview:view]; }
+        @catch (NSException* e) { taken = ios32TakesItsMaskIn(view, @selector(addSubview:), e, [&](size_t, void* into) { *(id*)into = view; }); }
+        say("another refusal", taken);
+        say("...and the mask stays", view.layer.mask != nil);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_what_todays_uikit_does_with_an_older_name() -> None:
+    """UIKit's own call of a method whose name it took since is told from the app's, and a mask goes in as a subview.
+
+    -updateProperties came with iOS 26, and UIKit calls it in every layout. A guest's method of the name is its own: it
+    runs for the guest's sends, for a control's action, for a timer and a perform, and UIKit is given UIKit's own. Who
+    calls is read off the stack, so the cut is run where UIKit, CoreFoundation and Foundation do it themselves, with
+    -layoutSubviews in the name's place.
+
+    A view that is the mask of the one it is put into went in, on an iPhone 5 by each of the three sends that were
+    asked (fw_mask_subview), and was the mask no more. Today's UIKit raises, and the rest of an app's method is gone."""
+    print("\nwhat today's UIKit does with an older name")
+    keyed = read_source("core/src/bridge/objc_bridge/keyed_accessors.mm")
+    caller = keyed[keyed.index("namespace {\n\nconst void* imageOf("):keyed.rindex("#endif")]
+    mask = _part(read_source("core/src/bridge/objc_bridge/msgsend_invocation_format.mm"), "bool ios32TakesItsMaskIn(") + "\n}\n"
+    took = _part(keyed, "unsigned versionThatTookTheName(") + "\n}\n"
+    error, answers = _catalyst_run(_ITS_OWN_CALL_DRIVER.replace("//@@CALLER@@", caller).replace("//@@MASK@@", mask)
+                                   .replace("//@@TOOK@@", took), "its_own_call")
+    said = dict(answers)
+    check("the calls run", error, "")
+    check("a name is a later one where a class above it took it after the app's SDK, a view's mask among them",
+          [said.get(k) for k in ("a name from above it", "...for an app that knew it", "a view's mask", "...and its setter",
+                                 "...for an app that knew it too", "a mask of another's", "an old name")],
+          ["17", "0", "8", "8", "0", "0", "0"])
+    check("a layout is UIKit's own call, and the app's is not", (said.get("a layout of UIKit's"), said.get("the app's own call")),
+          ("1", "0"))
+    check("...nor is what the app has another framework call, or a control, or a gesture",
+          [said.get(k) for k in ("a perform", "a list's", "a timer's", "a control's action", "with a gesture")], ["0"] * 5)
+    check("a mask goes in where it was put, and is the mask no more",
+          [said.get(k) for k in ("added", "at an index", "below another", "above another")],
+          ["raised 1, taken 1, at 1 of 2, mask 0, adds 0", "raised 1, taken 1, at 0 of 2, mask 0, adds 0",
+           "raised 1, taken 1, at 0 of 2, mask 0, adds 0", "raised 1, taken 1, at 1 of 2, mask 0, adds 0"])
+    check("...by UIKit's own method, not once more by the app's", said.get("added to a guest's"),
+          "raised 1, taken 1, at 1 of 2, mask 0, adds 0")
+    check("any other refusal stands", (said.get("another refusal"), said.get("...and the mask stays")), ("0", "1"))
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("both ways a send is made ask for it", bridge.count("if (raised && ios32TakesItsMaskIn(receiver, sel, raised, [&]("), 2)
+    entry = _part(bridge, "static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* user) {")
+    check("the framework is given its own first of all",
+          0 < entry.find("if (t->taken_from) {") < entry.find("calledByUIKitItself(") < entry.find("class_getMethodImplementation(t->taken_from,")
+          < entry.find("ffi_call(cif, FFI_FN(own), ret, avalues);") < entry.find("answerMainQueueFirst"), True)
+
+
+_BARS_VIEW_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <unordered_set>
+#include <vector>
+@interface Guest : UIButton
+@end
+@implementation Guest
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)s withHorizontalFittingPriority:(UILayoutPriority)a verticalFittingPriority:(UILayoutPriority)b {
+    return CGSizeMake(7, 7);
+}
+@end
+// A controller that keeps free what a phone's does.
+@interface Keeps : UIViewController
+@end
+@implementation Keeps
+- (NSDirectionalEdgeInsets)systemMinimumLayoutMargins { return NSDirectionalEdgeInsetsMake(0, 16, 0, 16); }
+@end
+struct Bridge {
+    bool isSynthesisedClass(const void* c) { return c == (const void*)Guest.class; }
+};
+static Bridge g_the_bridge, *g_bridge = &g_the_bridge;
+static bool g_guests = true;
+static bool madeForTheGuest(id) { return g_guests; }
+static double g_sdk = 4.3;
+static double guestLinkedSdkTold() { return g_sdk; }
+static char kIos32GroundOfABar;
+static bool g_the_apps = true;
+static bool isAToolbarOfTheApps(UIToolbar*, NSArray*) { return g_the_apps; }
+// Says how often it was put somewhere.
+@interface Moved : UIView
+@end
+static int g_moves;
+@implementation Moved
+- (void)didMoveToSuperview { ++g_moves; }
+@end
+// Takes what a button sends.
+@interface Target : NSObject
+@end
+static id g_sender;
+@implementation Target
+- (void)go:(id)sender { g_sender = sender; }
+@end
+// -sendAction:to:from:forEvent: of an application, which a program has none of.
+@implementation UIApplication (Of)
++ (UIApplication*)sharedApplication { return class_createInstance(UIApplication.class, 0); }
+@end
+//@@ITEMS@@
+//@@CUT@@
+static std::string size(CGSize s) { return std::to_string((int)lround(s.width)) + "x" + std::to_string((int)lround(s.height)); }
+static CGSize fits(UIView* v) {
+    return [v systemLayoutSizeFittingSize:CGSizeMake(1000, 36) withHorizontalFittingPriority:50 verticalFittingPriority:50];
+}
+static UIImage* picture() {
+    UIGraphicsBeginImageContext(CGSizeMake(24, 18));
+    UIImage* const made = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return made;
+}
+static UIView* made(int kind) {
+    UIView* v = nil;
+    if (kind == 0) [(UIButton*)(v = [UIButton buttonWithType:UIButtonTypeCustom]) setBackgroundImage:picture() forState:UIControlStateNormal];
+    if (kind == 1) v = [[UIImageView alloc] initWithImage:picture()];
+    if (kind == 2) ((UILabel*)(v = [UILabel new])).text = @"Words";
+    if (kind == 3) v = [UITextField new];
+    if (kind == 4) v = [UIView new];
+    v.frame = CGRectMake(0, 0, 50, 30);
+    return v;
+}
+static void say(const char* what, std::string answer) { printf("%s: %s\n", what, answer.c_str()); }
+int main() {
+    @autoreleasepool {
+        const IMP uikits_items = class_getMethodImplementation(UIToolbar.class, @selector(items));
+        installTheViewsOfABar();
+        std::string given, framed, fitted, plain;
+        for (int kind = 0; kind < 5; ++kind) {
+            UIView* const v = made(kind);
+            UIBarButtonItem* const item = [[UIBarButtonItem alloc] initWithCustomView:v];
+            given += size(fits(v)) + " ";
+            v.frame = CGRectMake(3, 3, 80, 20);
+            framed += size(fits(v)) + " ";
+            [v sizeToFit];
+            if (kind < 2) fitted += size(v.bounds.size) + " ";
+            if (kind < 2) plain += size(fits(made(kind))) + " ";
+            [item release];
+        }
+        say("given to an item", given);
+        say("...and framed anew", framed);
+        say("...and fitted by the app", fitted);
+        say("given to none", plain);
+        UINavigationItem* const page = [[UINavigationItem alloc] initWithTitle:@"T"];
+        UIView* const title = made(0);
+        page.titleView = title;
+        say("a title", size(fits(title)));
+        UIBarButtonItem* const again = [[UIBarButtonItem alloc] initWithTitle:@"T" style:UIBarButtonItemStylePlain target:nil action:nil];
+        UIView* const later = made(1);
+        again.customView = later;
+        say("given later", size(fits(later)));
+        NSData* const kept = [NSKeyedArchiver archivedDataWithRootObject:@[ again, page ]];
+        NSArray* const back = [NSKeyedUnarchiver unarchiveObjectWithData:kept];
+        say("out of a nib", size(fits([back[0] customView])) + " " + size(fits([back[1] titleView])));
+        UIView* const laid = made(0);
+        laid.translatesAutoresizingMaskIntoConstraints = NO;
+        [[UIBarButtonItem alloc] initWithCustomView:laid];
+        say("one laid out by constraints", size(fits(laid)));
+        Guest* const own = [Guest new];
+        own.frame = CGRectMake(0, 0, 50, 30);
+        [[UIBarButtonItem alloc] initWithCustomView:own];
+        say("one that answers itself", size(fits(own)));
+        g_guests = false;
+        UIView* const systems = made(0);
+        [[UIBarButtonItem alloc] initWithCustomView:systems];
+        say("the system's own", size(fits(systems)));
+        g_guests = true;
+
+        // A row of views alone, by what an iPhone 5 has it (fw.crowd.*).
+        auto view = ^UIBarButtonItem*(CGFloat w, CGFloat h) {
+            UIView* const v = [[UIButton alloc] initWithFrame:CGRectMake(3, 3, w, h)];
+            return [[UIBarButtonItem alloc] initWithCustomView:v];
+        };
+        auto gap = ^UIBarButtonItem*(double w) {
+            UIBarButtonItem* const g = aSpace(w ? UIBarButtonSystemItemFixedSpace : UIBarButtonSystemItemFlexibleSpace);
+            if (w) g.width = w;
+            return g;
+        };
+        auto lie = ^(const char* what, double sdk, CGFloat high, NSArray* items) {
+            g_sdk = sdk;
+            UIToolbar* const bar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 320, high)];
+            bar.items = items;
+            [bar layoutSubviews];
+            std::string at;
+            for (UIBarButtonItem* one in items)
+                if (UIView* const v = one.customView)
+                    at += (v.superview == bar ? "" : "out:") + std::to_string((int)floor(v.frame.origin.x)) + "," +
+                          std::to_string((int)lround(v.frame.origin.y)) + " ";
+            say(what, at + (bar.items.count == items.count && bar.items[0] == items[0] ? "told" : "untold"));
+            return bar;
+        };
+        auto five = ^(CGFloat w) {
+            NSMutableArray* const row = [NSMutableArray array];
+            for (int i = 0; i < 5; ++i) [row addObjectsFromArray:@[ gap(0), view(w, 50) ]];
+            [row addObject:gap(0)];
+            return row;
+        };
+        lie("five of 50", 4.3, 50, five(50));
+        lie("five of 70", 4.3, 50, five(70));
+        lie("five of 50 from 7.0 on", 7.0, 50, five(50));
+        lie("close together", 4.3, 44, @[ view(50, 50), view(50, 44), view(50, 30) ]);
+        lie("with spaces of a width", 4.3, 50, @[ view(50, 50), gap(10), view(50, 50), gap(-10), view(50, 50) ]);
+        UIBarButtonItem *const stays = view(40, 20), *const goes = view(40, 20);
+        UIToolbar* const bar = lie("two", 4.3, 44, @[ stays, gap(0), goes ]);
+        say("UIKit is given", std::to_string([((id (*)(id, SEL))uikits_items)(bar, @selector(items)) count]));
+        bar.bounds = CGRectMake(0, 0, 480, 44);
+        [bar layoutSubviews];
+        say("in a wider bar", std::to_string((int)goes.customView.frame.origin.x));
+        UIToolbar* const fresh = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
+        UIBarButtonItem* const new_one = view(40, 20);
+        fresh.items = @[ new_one ];
+        say("before any layout", new_one.customView.superview == fresh ? "in it" : "not in it");
+        bar.items = @[ stays ];
+        say("one of them put away", std::string(goes.customView.superview ? "there" : "gone") + ", " + (stays.customView.superview == bar ? "there" : "gone"));
+        UIBarButtonItem* const moved = [[UIBarButtonItem alloc] initWithCustomView:[[Moved alloc] initWithFrame:CGRectMake(0, 0, 40, 20)]];
+        bar.items = @[ stays, moved ];
+        bar.items = @[ moved, stays ];
+        say("one that stays is put in", std::to_string(g_moves));
+        UIBarButtonItem* const swapped = view(40, 20);
+        bar.items = @[ stays, swapped ];
+        UIView* const old = swapped.customView;
+        swapped.customView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 20)];
+        say("an item given another view", std::string(old.superview ? "there" : "gone") + ", " + (swapped.customView.superview == bar ? "there" : "gone"));
+
+        // A row with something of the system's in it, by whether UIKit 27.3 was seen to show all of it.
+        auto words = ^(NSString* t) {
+            return [[UIBarButtonItem alloc] initWithTitle:t style:UIBarButtonItemStylePlain target:nil action:nil];
+        };
+        auto whose = ^(const char* what, CGFloat across, NSArray* items) {
+            UIToolbar* const row = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, across, 44)];
+            UIViewController* const page = [Keeps new];
+            [page.view addSubview:row];
+            row.items = items;
+            const NSUInteger given = [((id (*)(id, SEL))uikits_items)(row, @selector(items)) count];
+            say(what, std::string(given ? "UIKit's" : "ours") + (row.items.count == items.count ? "" : ", untold"));
+            return row;
+        };
+        auto icons = ^(int n) {
+            NSMutableArray* const all = [NSMutableArray array];
+            for (int k = 0; k < n; ++k) [all addObjectsFromArray:@[ aSpace(UIBarButtonSystemItemTrash), gap(0) ]];
+            return all;
+        };
+        UIBarButtonItem* const icon = aSpace(UIBarButtonSystemItemTrash);
+        whose("five icons", 320, icons(5));
+        whose("six icons", 320, icons(6));
+        whose("six icons in a wider bar", 402, icons(6));
+        whose("a view of 158 and two icons", 320, @[ view(158, 30), gap(0), icon, aSpace(UIBarButtonSystemItemAdd) ]);
+        whose("a view of 159 and two icons", 320, @[ view(159, 30), gap(0), icon, aSpace(UIBarButtonSystemItemAdd) ]);
+        whose("a view of 204 and Ok", 320, @[ view(204, 30), words(@"Ok") ]);
+        whose("a view of 205 and Ok", 320, @[ view(205, 30), words(@"Ok") ]);
+        whose("a space of 20 as well", 320, @[ view(185, 30), gap(20), words(@"Ok") ]);
+        whose("a space of less than nothing", 320, @[ view(205, 30), gap(-20), words(@"Ok") ]);
+        whose("five small views and an icon", 320, @[ view(10, 9), view(10, 9), view(10, 9), view(10, 9), view(10, 9), icon ]);
+        whose("one of 194 beside Edit", 320, @[ view(194, 30), aSpace(UIBarButtonSystemItemEdit) ]);
+        whose("one of 195 beside Edit", 320, @[ view(195, 30), aSpace(UIBarButtonSystemItemEdit) ]);
+        whose("one of 194 beside a picture of 60", 320, @[ view(194, 30), [[UIBarButtonItem alloc] initWithImage:^{
+            UIGraphicsBeginImageContext(CGSizeMake(60, 20));
+            UIImage* const made = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+            return made;
+        }() style:UIBarButtonItemStylePlain target:nil action:nil] ]);
+        g_the_apps = false;
+        whose("six icons of a bar of the system's", 320, icons(6));
+        g_the_apps = true;
+
+        UIBarButtonItem *const close = words(@"Close"), *const add = aSpace(UIBarButtonSystemItemAdd), *const edit = aSpace(UIBarButtonSystemItemEdit);
+        Target* const target = [Target new];
+        close.target = target;
+        close.action = @selector(go:);
+        add.enabled = NO;
+        UIToolbar* const full = whose("a full one", 320, @[ close, gap(0), view(150, 30), gap(0), add, edit ]);
+        [full layoutSubviews];
+        auto button = ^(UIBarButtonItem* item) { return (UIButton*)objc_getAssociatedObject(item, &kIos32ItemsButton); };
+        say("its buttons", std::string([button(close) currentTitle].UTF8String) + ", " + ([button(add) currentImage] ? "a picture" : "none") +
+                               (button(add).enabled ? ", on" : ", off") + ", " + ([button(edit) currentTitle].length ? "words" : "none"));
+        say("...stand in it", button(close).superview == full && button(close).frame.origin.x == 12 &&
+                                      fabs(CGRectGetMaxX(button(edit).frame) - 308) < 1 ? "from 12 to 308" : "elsewhere");
+        [button(close) sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [button(close) pressed:nil event:nil];
+        say("one is pressed", g_sender == close ? "the item's action, from the item" : "nothing");
+        say("a touch beside it", [button(close) pointInside:CGPointMake(4, -8) withEvent:nil] ? "is its" : "is not");
+        auto drawn = ^(const char* what, double sdk, UIColor* tint, UIColor* ground) {
+            g_sdk = sdk;
+            UIView* const under = [UIView new];
+            under.backgroundColor = ground;
+            objc_setAssociatedObject(full, &kIos32GroundOfABar, under, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            full.tintColor = tint;
+            [full layoutSubviews];
+            UIColor* const now = button(close).tintColor;
+            say(what, std::string([now isEqual:UIColor.whiteColor] ? "white" : [now isEqual:UIColor.labelColor] ? "today's" :
+                                  [now isEqual:UIColor.greenColor] ? "green" : "another") +
+                          ([[button(close) titleColorForState:UIControlStateNormal] isEqual:now] ? "" : ", its words not"));
+        };
+        drawn("in an old app's bar with a ground", 4.3, UIColor.greenColor, UIColor.grayColor);
+        drawn("...without one", 4.3, UIColor.greenColor, nil);
+        drawn("in a later app's bar with a colour", 7.0, UIColor.greenColor, UIColor.grayColor);
+        drawn("...and with none", 7.0, nil, UIColor.grayColor);
+        g_sdk = 4.3;
+        close.title = @"Away";
+        add.enabled = YES;
+        close.tintColor = UIColor.redColor;
+        [full layoutSubviews];
+        say("what the app changes of the item", std::string([button(close) currentTitle].UTF8String) + (button(add).enabled ? ", on" : ", off") +
+                                                    ([button(close).tintColor isEqual:UIColor.redColor] ? ", red" : ", not red"));
+        [full layoutSubviews];
+        say("where it is", [close frameInView:full].origin.x == 12 ? "at the button" : "nowhere");
+        full.frame = CGRectMake(0, 0, 600, 44);
+        [full layoutSubviews];
+        say("in a bar with room", std::string([((id (*)(id, SEL))uikits_items)(full, @selector(items)) count] ? "UIKit's" : "ours") +
+                                      (button(close).superview ? ", with its button" : ", and no button"));
+        full.frame = CGRectMake(0, 0, 320, 44);
+        [full layoutSubviews];
+        say("...and without again", button(close).superview == full ? "ours" : "UIKit's");
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_view_given_to_a_bar_keeps_its_size() -> None:
+    """A bar is told the size a view of the app's has, whatever the view would fit.
+
+    On an iPhone 5 the view of an item, and a title, have the size the app gave them, and another once it frames them
+    anew (fw.itemview.*). UIKit of iOS 26 asks -systemLayoutSizeFittingSize:withHorizontalFittingPriority:
+    verticalFittingPriority: and makes the view that: buttons shrank to their pictures, fields to nothing. A bar holds
+    nothing on Mac Catalyst without a window, so the question is put here.
+
+    And a toolbar shows all it has. UIKit of iOS 26 puts what does not fit behind a button of its own; the iPhone 5
+    closes the items up until they lie over one another (fw.crowd.*), and so they do here."""
+    print("\na view given to a bar")
+    part = read_source("core/src/bridge/objc_bridge/bar_views.mm").replace("if (@available(iOS 26, *)) {", "if (true) {")
+    calls = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    put = "".join(_part(calls, head) + "\n}\n" for head in ("static IMP uikitsOwn(", "static void putInPlace("))
+    program = _BARS_VIEW_DRIVER.replace("//@@ITEMS@@", read_source("core/src/bridge/objc_bridge/toolbar_items.mm"))
+    error, answers = _catalyst_run(program.replace("//@@CUT@@", put + part), "bars_view")
+    said = dict(answers)
+    check("the views run", error, "")
+    check("a button, a picture, words, a field and a plain view are as large as they were made",
+          (said.get("given to an item"), said.get("...and framed anew")), ("50x30 " * 5, "80x20 " * 5))
+    check("...the app's own -sizeToFit is the view's as ever, and so is a view no bar was given",
+          (said.get("...and fitted by the app"), said.get("given to none")), ("24x18 24x18 ", "24x18 24x18 "))
+    check("a title is too, and a view given later or read out of a nib",
+          [said.get(k) for k in ("a title", "given later", "out of a nib")], ["50x30", "50x30", "50x30 50x30"])
+    check("not one the app laid out by constraints, one that answers itself, or the system's",
+          [said.get(k) for k in ("one laid out by constraints", "one that answers itself", "the system's own")],
+          ["24x18", "7x7", "24x18"])
+    # In whole points, less what is left of one: 75.3 of the phone's 75, 253.7 of its 254.
+    check("a row of views alone stands as on an iPhone 5, in the bar itself, and the app is told its items",
+          [said.get(k) for k in ("five of 50", "five of 70", "five of 50 from 7.0 on", "close together", "with spaces of a width")],
+          ["13,0 74,0 135,0 196,0 257,0 told", "-4,0 60,0 125,0 189,0 253,0 told", "15,0 75,0 135,0 194,0 254,0 told",
+           "12,-3 72,0 132,7 told", "12,0 82,0 132,0 told"])
+    check("...UIKit is given none of it, the views are in the bar at once, and they move as it gets wider",
+          [said.get(k) for k in ("UIKit is given", "before any layout", "in a wider bar")], ["0", "in it", "428"])
+    check("...a view goes with its item, or where the item is given another",
+          (said.get("one of them put away"), said.get("an item given another view"), said.get("one that stays is put in")),
+          ("gone, there", "gone, there", "1"))
+    check("a row with something of the system's in it is UIKit's to draw as long as UIKit shows all of it",
+          [said.get(k) for k in ("five icons", "six icons", "six icons in a wider bar", "a view of 158 and two icons", "a view of 159 and two icons",
+                                 "a view of 204 and Ok", "a view of 205 and Ok", "a space of 20 as well", "a space of less than nothing",
+                                 "one of 194 beside Edit", "one of 195 beside Edit", "one of 194 beside a picture of 60",
+                                 "six icons of a bar of the system's", "five small views and an icon")],
+          ["UIKit's", "ours", "UIKit's", "UIKit's", "ours", "UIKit's", "ours", "ours", "ours", "UIKit's", "ours", "UIKit's", "UIKit's",
+           "ours"])
+    check("there a button stands for each of the system's, with its picture or its words, as the app left it",
+          [said.get(k) for k in ("a full one", "its buttons", "...stand in it")], ["ours", "Close, a picture, off, words", "from 12 to 308"])
+    check("...does what the item does, and changes with it",
+          [said.get(k) for k in ("one is pressed", "a touch beside it", "what the app changes of the item", "where it is")],
+          ["the item's action, from the item", "is its", "Away, on, red", "at the button"])
+    check("one the app gave no colour is white where the bar has no ground, and in the bar's colour from iOS 7 on",
+          [said.get(k) for k in ("in an old app's bar with a ground", "...without one", "in a later app's bar with a colour", "...and with none")],
+          ["today's", "white", "green", "today's"])
+    check("a bar that gets wider is given back to UIKit, and taken again",
+          [said.get(k) for k in ("in a bar with room", "...and without again")], ["UIKit's, and no button", "ours"])
+    check("it is installed with the rest of the era's", "        installTheViewsOfABar();\n" in calls, True)
+    check("...and only where UIKit asks so", "    if (@available(iOS 26, *)) {\n    } else {\n        return;\n    }\n" in
+          read_source("core/src/bridge/objc_bridge/bar_views.mm"), True)

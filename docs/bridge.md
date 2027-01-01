@@ -871,6 +871,44 @@ nib's connections are made with, are overridden on that class to reach it. On a
 category of the guest's on a framework's class the method is not attached at all.
 `m32run --keyed` drives it.
 
+### A name the framework took since
+
+Apple adds names to its old classes every year, and an app of 2010 may have one of them
+for something of its own: a control's `-role`, a view's `-anchorPoint` or `-menu`. Nobody
+but the app called it on a device of its day. Today's UIKit does, on its own account, and
+takes the answer for what it means by the name; `-updateProperties`, iOS 26's, it calls in
+every layout.
+
+Which names came when is written in the SDK's headers and nowhere at run time. So the
+build asks clang for every declaration of the frameworks an app derives from, with its
+availability (`clang -extract-api`; `tools/generate_taken_names.py`, some four seconds,
+once for an SDK), and keeps the instance methods and accessors that came with iOS 10 or
+later to a class older than that. The table is in `build/gen` and not in the tree, and
+`versionThatTook` looks a name up in it. As the guest's methods are registered, one whose
+name a class of the framework's above it took after the SDK the guest was linked with is
+another method for all its name (`versionThatTookTheName`), and the log says so once:
+
+- an accessor is kept off the class, as one of another kind is, and key-value coding is
+  led to it (see above). One that is a number is on the class under a name of ours too,
+  for Foundation boxes it by what the method says it answers;
+- a method of a category on a framework's class is not attached;
+- any other method of the guest's own class stays on it, for it can be a control's action
+  or a timer's, which only the class is asked for. Where UIKit calls it itself, which is
+  read off the stack (`calledByUIKitItself`), it is given its own.
+
+The guest's own sends go to the guest's in all three. An app linked with an SDK that had
+the name means an override, and has it. Names of iOS 7 to 9 are left overrides for every
+app: one could be written for the system after its SDK's, and an iPhone 5 asked it too. But
+for one, a view's own `-maskView`, which iOS 8 took: UIKit asks for it since iOS 26 each
+time a view is put into another, and raises where the answer is that view. Of some 2,150
+apps walked, ten had such a name in a category on a framework's class.
+
+A real mask raises there as well. On an iPhone 5 a view that was the mask of the one it was
+put into went in, by each of the three sends that were asked, and was the mask no more
+(`fw.mask.*`, `tools/devprobe/cases/fw_mask_subview.m`). So at that raise the mask is taken
+off and the view put in (`ios32TakesItsMaskIn`). The phone's `-maskView` goes on naming it
+and ours answers nil, or UIKit would refuse the next view that is put in.
+
 ### A class of the system's that a nib names
 
 A nib can name a class of the system's as a view's custom one, and UIKit then

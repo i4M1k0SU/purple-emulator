@@ -6637,3 +6637,61 @@ def _c_string(text: str) -> str:
     """A C string literal of `text`."""
     import json  # noqa: PLC0415
     return json.dumps(text)
+
+
+@tier("anywhere")
+def check_the_names_the_frameworks_took_are_read_off_the_headers() -> None:
+    """What generate_taken_names.py keeps of what clang says of a framework's headers.
+
+    The names that came with iOS 10 or later to a class older than that, a property's by both its accessors, a
+    category's and an adopted protocol's among them. Not one that was the class's before, by itself or from above, nor
+    one of a protocol of iOS 10's, when the informal protocols were written down as real ones."""
+    print("\nthe names the frameworks took")
+    from tools import generate_taken_names as names
+
+    def version(major: int) -> dict:
+        return {"availability": [{"domain": "ios", "introduced": {"major": major}}] if major else []}
+
+    def member(precise: str, major: int = 0, text: str = "") -> dict:
+        return {"identifier": {"precise": "c:objc" + precise}, "declarationFragments": [{"spelling": text}], **version(major)}
+
+    def relation(kind: str, source: str, target: str) -> dict:
+        return {"kind": kind, "source": "c:objc" + source, "target": "c:objc" + target}
+
+    api = {"symbols": [member("(cs)Root", 2), member("(cs)Old", 2), member("(cs)New", 13), member("(pl)Late", 13), member("(pl)Informal", 10),
+                       member("(cs)Root(im)always"), member("(cs)Old(im)always", 14), member("(cs)Old(im)plain:", 8),
+                       member("(cs)Old(py)menu", 14, "@property UIMenu *menu;"),
+                       member("(cs)Old(py)eligible", 12, "@property(getter = isEligible) BOOL eligible;"),
+                       member("(cs)Old(py)insets", 11, "@property(readonly) UIEdgeInsets insets;"),
+                       member("(cy)Old@Extra(im)added:", 15), member("(cs)New(im)own", 13),
+                       member("(pl)Late(im)fromLate"), member("(pl)Informal(im)drawLayer:", 10)],
+           "relationships": [relation("inheritsFrom", "(cs)Old", "(cs)Root"), relation("conformsTo", "(cs)Old", "(pl)Late"),
+                             relation("conformsTo", "(cs)Old", "(pl)Informal")]}
+    check("each came with its version, and sorted as the core looks them up", names.taken([api]),
+          [("Old", "added:", 15), ("Old", "fromLate", 13), ("Old", "insets", 11), ("Old", "isEligible", 12), ("Old", "menu", 14),
+           ("Old", "setEligible:", 12), ("Old", "setMenu:", 14)])
+
+
+@tier("mac")
+def check_the_core_has_the_names_the_sdk_says() -> None:
+    """The table the build made of the SDK's headers, as the core was built with it."""
+    print("\nthe names the SDK's headers say")
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "names.inc"
+        made = subprocess.run([sys.executable, str(ROOT / "tools/generate_taken_names.py"), "--sdk", "iphoneos", str(out)],
+                              capture_output=True, text=True, timeout=300)
+        check("the headers are read", (made.returncode, made.stderr), (0, ""))
+        rows = out.read_text()
+        check("the build's table is this SDK's", (ROOT / "build/gen/taken_names.inc").read_text() == rows, True)
+    said = {(a, b): int(c) for a, b, c in re.findall(r'^\{"(\w+)", "([^"]+)", (\d+)\},$', rows, re.M)}
+    check("a view's names have their versions",
+          [said.get(("UIView", n)) for n in ("anchorPoint", "setAnchorPoint:", "safeAreaInsets", "updateProperties")], [16, 16, 11, 26])
+    check("...and its old ones are not there", [said.get(("UIView", n)) for n in ("center", "maskView", "drawLayer:inContext:", "setNeedsLayout")],
+          [None] * 4)
+    order = [(a.encode(), b.encode()) for a, b in re.findall(r'^\{"(\w+)", "([^"]+)"', rows, re.M)]
+    check("they are in the order they are looked up in, each once", (order == sorted(set(order)), len(order) > 1000), (True, True))
+    project, rules = read_source("ios32.xcodeproj/project.pbxproj"), read_source("Makefile")
+    check("the app's build makes it before it compiles", project.find("/* List the names the frameworks took */,")
+          < project.find("/* Sources */,\n\t\t\t\t5185AFF1"), True)
+    check("...and another SDK has it made again",
+          "$(BUILD)/gen/taken_names.inc: tools/generate_taken_names.py $(BUILD)/gen/ios-sdk" in rules, True)

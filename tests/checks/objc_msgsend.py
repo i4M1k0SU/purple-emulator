@@ -4188,27 +4188,6 @@ def check_an_index_the_app_left_on_its_stack() -> None:
 
 
 @tier("anywhere")
-def check_a_bar_sizes_its_custom_view() -> None:
-    """A custom view a bar holds is not resized by its own -sizeToFit.
-
-    iOS 26 puts a bar button item's custom view in a _UITAMICAdaptorView, which
-    sets its frame on every pass (44 points wide at the least). A custom view
-    that answers with [self sizeToFit] in its own -layoutSubviews goes round
-    with it on the main thread for the rest of the session.
-    """
-    print("\na bar sizes its custom view")
-    objc = read_source("core/src/bridge/objc_bridge.mm")
-    i = objc.index('strcmp(sel_name, "sizeToFit") == 0 &&')
-    arm = objc[i:i + 900]
-    names = objc[objc.index("static bool msgSendSpecialName(const char* n) {"):]
-    names = names[:names.index("};")]
-    check("-sizeToFit inside a bar's adaptor is answered without resizing, and is a special name",
-          ('strcmp(object_getClassName(holder), "_UITAMICAdaptorView") == 0' in arm,
-           "returnToGuest(interpreter, 0);" in arm, '"sizeToFit",' in names),
-          (True, True, True))
-
-
-@tier("anywhere")
 def check_an_emptied_window_is_shown_by_a_view() -> None:
     """A window hidden because the guest emptied it comes back with a view.
 

@@ -1067,7 +1067,6 @@ static bool msgSendSpecialName(const char* n) {
         "setDelegate:",
         "setFrameInterval:",
         "setReturnValue:",
-        "sizeToFit",
         "setRootViewController:",
         "setHidden:",
         "setSampleBufferDelegate:queue:",

@@ -2381,6 +2381,43 @@ no space among them grows, UIKit is given one after the last, and `-items` leave
 view of 30 points out to 288. An item does not say that it is such a space but to an
 archive, so it is asked to write itself into one.
 
+### A view given to a bar
+
+An item can be a view of the app's, and so can a navigation item's title. On an iPhone 5
+such a view has the size the app gave it, in either bar, whatever it is and whatever it
+would fit; framed anew while it is shown it has the new one, and after the app's own
+`-sizeToFit` what that made it (`fw.itemview.*`, `tools/devprobe/cases/fw_bar_item_views.m`).
+It stands in the middle of the bar's height and goes over its edges where it is higher.
+
+UIKit up to iOS 18 keeps the view's width, and takes its height for the least there may be.
+Since iOS 26 it asks the view what it would fit, by
+`-systemLayoutSizeFittingSize:withHorizontalFittingPriority:verticalFittingPriority:`, and the
+answer is the size: a button framed 50x30 became the 24x18 of its picture, an empty one
+30x34, and a text field was five points wide. So there a view of the app's in that place
+answers with the size it has (`bar_views.mm`). No app that knew the method was built for such
+a bar, and a view it laid out by constraints is left to them. A navigation bar makes no view
+but the title higher than itself, which an iPhone 5 does.
+
+### A full toolbar
+
+An iPhone 5 puts nothing of a toolbar's away. Its items begin 12 points from the end, or 16
+in an app linked against iOS 7 or later, and stand 10 apart, and what is left over or
+wanting is shared out among the spaces that grow: eight buttons of 50 points lie nine over
+one another, in a bar of 320 (`fw.crowd.*`, `tools/devprobe/cases/fw_crowded_toolbar.m`).
+UIKit of iOS 26 has a ground round every item, 48 points wide at the least and 12 from the
+next, and what does not fit goes behind a button of its own: a phone's bar has room for five
+icons. A game's page of the web, with a house, two arrows, a circle and "Close", had lost two.
+
+So an app's row that UIKit would not show whole is laid out on this side, by the phone's rule
+(`bar_views.mm`). The app's views are the bar's own subviews there, as they were on the
+phone, and a button with the same picture or words stands for each item UIKit would have
+drawn, does what the item does, and changes as the app changes the item. Where the app gave
+no colour it is white on a bar without a ground and as today's words are on any other. UIKit
+is given no items, and the app's `-items` answers its own. A row of the app's views alone is always laid
+out so: UIKit draws nothing in it. Any other row that fits is UIKit's, and looks as the bars
+of today do, and one that fits only once the bar is wider is given back. How much UIKit takes
+for a view, a picture and words was measured on iOS 27.3, and the numbers are in the source.
+
 ## A window the launcher gave a root
 
 An app of before iOS 4 puts a controller's view straight into its window, and a
@@ -2400,6 +2437,16 @@ the game once the first had been taken down. So the controllers in the window ar
 noted as it is given a root, by the launcher or by the app, and hear from then on
 only what they have not heard, until UIKit says that one goes for another reason
 (`controllersAreMoved`, `saidOfAMoveAlone`, `noteItGoes`).
+
+Its view taken out and put back. An app shows a page of its own in the window's
+place for a while: it takes the controller's view out and puts it in again. On an
+iPhone 5 the controller and its page are told that they go and that they come, every
+time, a window's root no less than another (`fw.putback.*`,
+`tools/devprobe/cases/fw_taken_and_put_back.m`). Today's UIKit says neither of a
+root's view, and a navigation controller that has not appeared tells its delegate of
+no page that is pushed or popped. An app that hides its bar as the delegate was left
+with the bar over its first page. So where UIKit says nothing the send itself does,
+both ways (`GuestMovesARoot`).
 
 When it ends. The window of the time held the view and not the controller, whose
 end is the app's last release of it, there and then, with its view left where it

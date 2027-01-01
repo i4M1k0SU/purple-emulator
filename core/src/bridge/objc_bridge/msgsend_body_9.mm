@@ -980,6 +980,12 @@
         [raised autorelease];
         raised = nil;
     }
+    if (raised && ios32TakesItsMaskIn(receiver, sel, raised, [&](size_t i, void* into) {
+            memcpy(into, values[i], cif.arg_types[i]->size);
+        })) {
+        [raised autorelease];
+        raised = nil;
+    }
     if (raised && ios32AnswerRepeatedInit(receiver, sel, raised)) {
         [raised autorelease];
         raised = nil;

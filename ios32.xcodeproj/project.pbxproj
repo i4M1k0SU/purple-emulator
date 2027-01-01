@@ -28,6 +28,7 @@
 		5100AA20000000000000AA20 /* al_engine.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB20000000000000AB20 /* al_engine.mm */; };
 		5100AA21000000000000AA21 /* gl_diff.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB21000000000000AB21 /* gl_diff.mm */; };
 		5100AA30000000000000AA30 /* standins.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB30000000000000AB30 /* standins.cpp */; };
+		5100AA31000000000000AA31 /* taken_names.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB31000000000000AB31 /* taken_names.cpp */; };
 		5100AA50000000000000AA50 /* MachO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB50000000000000AB50 /* MachO.swift */; };
 		5100AA51000000000000AA51 /* Decryption.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB51000000000000AB51 /* Decryption.swift */; };
 		5100AA52000000000000AA52 /* Screen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB52000000000000AB52 /* Screen.swift */; };
@@ -61,6 +62,7 @@
 		5100AB20000000000000AB20 /* al_engine.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = al_engine.mm; path = core/src/al_engine.mm; sourceTree = "<group>"; };
 		5100AB21000000000000AB21 /* gl_diff.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = gl_diff.mm; path = core/src/gl_diff.mm; sourceTree = "<group>"; };
 		5100AB30000000000000AB30 /* standins.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = standins.cpp; path = core/src/standins.cpp; sourceTree = "<group>"; };
+		5100AB31000000000000AB31 /* taken_names.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = taken_names.cpp; path = core/src/bridge/taken_names.cpp; sourceTree = "<group>"; };
 		5100AB50000000000000AB50 /* MachO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MachO.swift; path = tweak/standalone/MachO.swift; sourceTree = "<group>"; };
 		5100AB51000000000000AB51 /* Decryption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Decryption.swift; path = tweak/standalone/Decryption.swift; sourceTree = "<group>"; };
 		5100AB52000000000000AB52 /* Screen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Screen.swift; path = tweak/standalone/Screen.swift; sourceTree = "<group>"; };
@@ -131,6 +133,7 @@
 				5100AB42000000000000AB42 /* jit.cpp */,
 				5100AB43000000000000AB43 /* jit_host.cpp */,
 				5100AB30000000000000AB30 /* standins.cpp */,
+				5100AB31000000000000AB31 /* taken_names.cpp */,
 				5100AB50000000000000AB50 /* MachO.swift */,
 				5100AB51000000000000AB51 /* Decryption.swift */,
 				5100AB52000000000000AB52 /* Screen.swift */,
@@ -168,6 +171,7 @@
 			buildConfigurationList = 5185AFFF3021B993002D7EF2 /* Build configuration list for PBXNativeTarget "ios32" */;
 			buildPhases = (
 				5100AD01000000000000AD01 /* Check the bridge tables */,
+				5100AD06000000000000AD06 /* List the names the frameworks took */,
 				5100AD04000000000000AD04 /* Build capstone and libffi */,
 				5100AD03000000000000AD03 /* Build the Rust core */,
 				5185AFF03021B991002D7EF2 /* Sources */,
@@ -315,6 +319,22 @@
 			shellPath = /bin/sh;
 			shellScript = "set -e\ncd \"$SRCROOT\"\n# What Settings > Licenses lists, made of what this build is made of: the\n# versions and the texts are read from the crates rust/Cargo.lock pins, from\n# the Rust toolchain that built them and from the submodules, so an update of\n# any of them needs nothing written here or in the tree. After the Rust core,\n# whose build fetches the crates, and after Resources, which makes the\n# directory. See docs/licences.md.\nPATH=\"$HOME/.cargo/bin:$PATH\"\nmake licenses LICENSES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses.json\"\n";
 		};
+		5100AD06000000000000AD06 /* List the names the frameworks took */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "List the names the frameworks took";
+			outputPaths = (
+				"$(SRCROOT)/build/gen/taken_names.inc",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\ncd \"$SRCROOT\"\n# The names the frameworks gave their classes with iOS 10 and later, which core/src/bridge/taken_names.cpp\n# includes: read from the SDK's headers, so an SDK that brings new ones needs nothing written in the tree.\n# Made once for an SDK. See tools/generate_taken_names.py.\nmake taken-names\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -343,6 +363,7 @@
 				5100AA42000000000000AA42 /* jit.cpp in Sources */,
 				5100AA43000000000000AA43 /* jit_host.cpp in Sources */,
 				5100AA30000000000000AA30 /* standins.cpp in Sources */,
+				5100AA31000000000000AA31 /* taken_names.cpp in Sources */,
 				5100AA50000000000000AA50 /* MachO.swift in Sources */,
 				5100AA51000000000000AA51 /* Decryption.swift in Sources */,
 				5100AA52000000000000AA52 /* Screen.swift in Sources */,
@@ -412,6 +433,7 @@
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/core/include",
 					"$(SRCROOT)/core/host",
+					"$(SRCROOT)/build/gen",
 					"$(SRCROOT)/third_party/libffi-config",
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
@@ -590,6 +612,7 @@
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/core/include",
 					"$(SRCROOT)/core/host",
+					"$(SRCROOT)/build/gen",
 					"$(SRCROOT)/third_party/libffi-config",
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
@@ -724,6 +747,7 @@
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/core/include",
 					"$(SRCROOT)/core/host",
+					"$(SRCROOT)/build/gen",
 					"$(SRCROOT)/third_party/libffi-config",
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",

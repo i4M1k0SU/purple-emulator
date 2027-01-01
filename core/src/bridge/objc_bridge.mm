@@ -21,6 +21,7 @@
 #include "ios32/turn_coordinator.h"
 #endif
 #include "ios32/standins.h"
+#include "ios32/taken_names.h"
 #include "ios32/al_engine.h"
 #include "ios32/double_selectors.h"
 #include "ios32/guest_widths.h"
@@ -221,6 +222,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/call_guest.mm"
 #include "objc_bridge/foot_bars.mm"
+#include "objc_bridge/bar_views.mm"
 #include "objc_bridge/era_buttons.mm"
 #include "objc_bridge/era_text_sizes.mm"
 

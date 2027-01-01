@@ -163,7 +163,6 @@ _UIBarItemAppearance  string
 _UIDateFormatStringForFormatType  string
 _UIFormattedPhoneNumberFromString  string
 _UIScreenFixedCoordinateSpace  string
-_UITAMICAdaptorView  string
 _UIUnformattedPhoneNumberFromString  string
 _WebThreadIsCurrent  string
 _WebThreadLock  string
