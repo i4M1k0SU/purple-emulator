@@ -803,6 +803,7 @@
     setGuestWindowShownHook(onGuestWindowShown);
     setGuestControllerViewInWindowHook(onGuestControllerViewInItsWindow);
     setGuestViewTakenOutHook([](void*) { lookWhoIsLeftInTheWindow(); });
+    setGuestPageHook(turnForAPage);
     setGuestUprightWindowHook(onGuestUprightWindow);
     setGuestRootLetGoHook(onGuestRootLetGo);
     setGuestExitedHook(onGuestExited);

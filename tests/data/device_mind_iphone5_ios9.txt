@@ -1,0 +1,55 @@
+# What an iPhone 5 with iOS 9.0.2 asks, tells and shows as a page goes up over a controller that has come to take other
+# orientations than at the launch, and as it is taken away (tools/devprobe/cases/fw_mind_changed.m): the SDK the app is linked
+# against, the case and when, a tab, what was asked of each (3+: asked about orientation 3, and it took it) and said to it, and
+# the status bar's orientation. The page's are behind the word. One launch a case, in a bundle that names a landscape alone.
+4.3 upright, before	3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 upright, up	page 3- page 3- page 1+ page will 1 page did from 3 1+ will 1 did from 3; bar 1
+4.3 upright, taken away	1+ page 1+; bar 1
+4.3 upright, later	-; bar 1
+4.3 all, before	3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 all, up	page 3+ page will 3 page did from 3 3+; bar 3
+4.3 all, taken away	3+ page 3+; bar 3
+4.3 all, later	-; bar 3
+4.3 pushed, before	3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 pushed, up	page 3- page 3- page 1+ page will 1 page did from 3 1+ will 1 did from 3; bar 1
+4.3 pushed, still up	-; bar 1
+4.3 pushed, taken away	1+ page 1+; bar 1
+4.3 pushed, later	-; bar 1
+4.3 turned, before	3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 turned, upright	1+ will 1 did from 3; bar 1
+4.3 turned, across	3+ will 3 did from 1; bar 3
+4.3 turned.no, before	3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 turned.no, upright	1-; bar 3
+4.3 turned.no, across	-; bar 3
+4.3 back, before	appears 3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 back, up	page 3+ page will 3 page did from 3 page appears 3-; bar 3
+4.3 back, taken away	3- 3- 1+ will 1 did from 3 appears page 1+ page will 1 page did from 3; bar 1
+4.3 back, later	-; bar 1
+4.3 page, before	appears 3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 page, up	page 3- page 3- page 1+ page will 1 page did from 3 page appears 1-; bar 1
+4.3 page, taken away	1- 1- 1- 3+ appears page 3-; bar 3
+4.3 page, later	-; bar 3
+4.3 page.same, before	appears 3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 page.same, up	page 3- page 3- page 1+ page will 1 page did from 3 page appears 1-; bar 1
+4.3 page.same, still up	-; bar 1
+4.3 page.same, taken away	1- 1- 1- 3+ appears page 3-; bar 3
+4.3 page.same, later	-; bar 3
+4.3 down, before	appears 3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 down, up	page 3+ page will 3 page did from 3 page appears 3-; bar 3
+4.3 down, taken away	3- 3- 1- 3- 4- 2+ will 2 did from 3 appears page 2-; bar 2
+4.3 down, later	-; bar 2
+4.3 held, before	appears 3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 held, up	page 3- page 3- page 3- page 1+ page will 1 page did from 3 page appears 1+ will 1 did from 3; bar 1
+4.3 held, still up	-; bar 1
+4.3 held, taken away	3+ will 3 did from 1 appears page 3-; bar 3
+4.3 held, later	-; bar 3
+4.3 held.back, before	appears 3+ 3+ 3+ will 3 did from 3 1- 1+ will 1 did from 3; bar 1
+4.3 held.back, up	page 1- page 1- page 1- page 1- page 3+ page will 3 page did from 1 page appears 3+ will 3 did from 1; bar 3
+4.3 held.back, still up	-; bar 3
+4.3 held.back, taken away	1+ will 1 did from 3 appears page 1-; bar 1
+4.3 held.back, later	-; bar 1
+4.3 plain, before	appears 3+ 3+ 3+ will 3 did from 3 1-; bar 3
+4.3 plain, up	1+ will 1 did from 3; bar 1
+4.3 plain, still up	-; bar 1
+4.3 plain, taken away	3+ will 3 did from 1 appears; bar 3
+4.3 plain, later	-; bar 3

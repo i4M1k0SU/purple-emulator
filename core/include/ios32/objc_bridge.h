@@ -548,6 +548,11 @@ void setGuestControllerViewInWindowHook(void (*hook)(void* window, void* control
 // lookWhoIsLeftInTheWindow.
 void setGuestViewTakenOutHook(void (*hook)(void* window));
 
+// Called on the main thread about a page of the guest's, a presented controller, with the
+// controller it is presented on: `up` before it goes up, and otherwise once it is gone or on
+// its way. See turnForAPage.
+void setGuestPageHook(void (*hook)(void* page, void* presenter, bool up));
+
 // Called on the main thread, on a turn of the main queue after the guest has
 // framed one of its windows, turned a view straight in one or added a view
 // to one, where that has changed whether the window is kept upright (see

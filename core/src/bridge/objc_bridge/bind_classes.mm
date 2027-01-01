@@ -271,6 +271,10 @@ int ObjCBridge::bindClasses() {
                 // Ios32StandsAsItIs.
                 Ios32MarkGuestPresented(shown, self,
                                         "the hook on -presentViewController:animated:completion:");
+                // And which way up the app is shown with it, as UIKit before
+                // iOS 6 settled that first.
+                if (g_page_hook && !self.presentedViewController)
+                    g_page_hook((void*)shown, (void*)self, true);
                 ((void (*)(id, SEL, id, BOOL, id))was)(self, sel, shown, animated,
                                                        done);
                 // Not made yet when UIKit has put it off until a transition
@@ -312,8 +316,10 @@ int ObjCBridge::bindClasses() {
                 UIViewController* going = to.presentedViewController ?: to;
                 if (!Ios32NoteADismissal(to, &done)) return;
                 ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);
-                if (ObjCBridge* bridge = ObjCBridge::live())
+                if (ObjCBridge* bridge = ObjCBridge::live()) {
                     bridge->finishTransition((void*)going, false, animated);
+                    if (g_page_hook) g_page_hook((void*)going, (void*)to, false);
+                }
             });
             method_setImplementation(m, now);
         }
@@ -326,8 +332,10 @@ int ObjCBridge::bindClasses() {
                 Ios32WatchPresentersTurn(to);
                 UIViewController* going = to.presentedViewController ?: to;
                 ((void (*)(id, SEL, BOOL))old_was)(to, old_sel, animated);
-                if (ObjCBridge* bridge = ObjCBridge::live())
+                if (ObjCBridge* bridge = ObjCBridge::live()) {
                     bridge->finishTransition((void*)going, false, animated);
+                    if (g_page_hook) g_page_hook((void*)going, (void*)to, false);
+                }
             });
             method_setImplementation(old_m, old_now);
         }

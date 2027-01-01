@@ -951,6 +951,11 @@ when unused:
   Otherwise the app is turned to what that controller accepts ([An app turned for a
   later controller](uikit.md#an-app-turned-for-a-later-controller)). The log says "is
   the one left in the window", and `m32run --later-turn` answers the rule.
+- `IOS32_TURN_FOR_A_PAGE=0` leaves an app linked before iOS 6 the way it is shown as
+  a page goes up in it or has gone. Otherwise the page, or the controller that is
+  left, is asked which way up it is shown, and the app is turned there ([A page
+  decides which way up](uikit.md#a-page-decides-which-way-up)). The log says "the app
+  is turned there, as its UIKit turned it".
 - `IOS32_TURNED_FOR_UPRIGHT=0` leaves a view an app linked before iOS 8 put
   straight in its landscape window, and turned a quarter itself, on its side
   there. Otherwise it is placed as it was in the upright window of its day

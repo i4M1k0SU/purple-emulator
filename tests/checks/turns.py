@@ -296,7 +296,7 @@ static Session* g_session;
 static uint64_t g_session_number = 1;
 static struct { bool valid; } g_follow;
 static bool g_following_the_device = false;
-static int g_device_set_in_the_launch = 0, g_turned_by_the_guest = 0;
+static int g_device_set_in_the_launch = 0, g_turned_by_the_guest = 0, g_turned_for_a_page = 0;
 static void (^g_device_set_handler)(NSInteger) = ^(NSInteger to) { [g_followed addObject:@(to)]; };
 static bool guestLinkedBefore(NSString*, double sdk) { return g_sdk < sdk; }
 // The turn itself, which check_a_turn_is_told_in_its_eras_order has: refused, or told.
@@ -541,6 +541,411 @@ def check_the_host_stays_where_the_app_turned_itself() -> None:
                      "endGeneratingDeviceOrientationNotifications()"),
            "Ios32Runtime.setDeviceSetHandler { to in" in read_source("ios32/LauncherModel.swift")),
           (True,) * 4)
+
+
+_PAGE_DECIDES_DRIVER = r"""// Written by tests/checks/turns.py, check_a_page_decides_which_way_an_era_app_is_shown.
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+#include "ios32/turn_coordinator.h"
+
+#define logf(...) ((void)0)
+static NSMutableArray* g_said;
+static void say(NSString* what) { [g_said addObject:what]; }
+static double g_sdk = 4.3;
+static int g_told = 3, g_device_turned_to = 0, g_device_lies = -1;
+static bool g_own_world = false, g_host_is_a_pad = false, g_guest_is_a_pad = false, g_busy = false;
+static uint64_t g_turns = 0;
+
+namespace ios32 {
+//@@RULE@@
+//@@STEPS@@
+struct TurnTeller { struct Telling { Telling(TurnTeller&) {} }; void heard() {} };
+struct ObjCBridge {
+    TurnTeller teller;
+    TurnTeller& turnTeller() { return teller; }
+    bool isShutDown() const { return false; }
+    void* launchedDelegate() const { return nullptr; }
+    std::vector<void*> guestWindows() const { return {}; }
+    void layOutGuestWindows() {}
+    bool listensToTheDevice() const { return false; }
+    uint64_t mainDeclinedCalls() const { return 0; }
+    // A method is the guest's own where a class that is not UIKit's has it.
+    bool guestImplements(void* obj, const char* name) const {
+        for (Class c = object_getClass((id)obj); c && ![NSStringFromClass(c) hasPrefix:@"UI"] && c != [NSObject class];
+             c = class_getSuperclass(c)) {
+            unsigned count = 0;
+            Method* m = class_copyMethodList(c, &count);
+            bool has = false;
+            for (unsigned i = 0; i < count; ++i) has = has || !strcmp(sel_getName(method_getName(m[i])), name);
+            free(m);
+            if (has) return true;
+        }
+        return false;
+    }
+};
+bool rotatesAfterLaunch() { return true; }
+double guestLinkedSdkTold() { return g_sdk; }
+int hostInterfaceOrientation() { return g_told; }
+int interfaceOrientationTold(int) { return g_told; }
+// The scene is where the guest is: the app runs on the device's own screen.
+int sceneInterfaceOrientation() { return g_told; }
+uint64_t turnsOfTheGuestSoFar() { return g_turns; }
+void noteTheGuestWasTurnedTo(int o) { if (o != g_told) ++g_turns; g_told = o; }
+void noteTheDeviceWasTurnedTo(int o) { g_device_turned_to = o; g_device_lies = -1; }
+int deviceOrientationTold() { return g_device_turned_to ? g_device_turned_to : g_told; }
+int deviceOrientationToldFor(int) { return deviceOrientationTold(); }
+const char* screenOverride() { return nullptr; }
+bool giveTheGuestTheScreenOf(int, bool) { return true; }
+//@@DEVICE@@
+//@@CORE@@
+}
+using ios32::ObjCBridge;
+using GuestBOOL = signed char;
+struct GuestTurn { GuestTurn(ObjCBridge&, double) {} bool held() const { return !g_busy; } };
+
+@interface App : NSObject
+@property(nonatomic, copy) NSString* directory;
+@property(nonatomic, copy) NSString* identifier;
+@end
+@implementation App
+@end
+@interface Ios32Runtime : NSObject
+@end
+@implementation Ios32Runtime
++ (BOOL)guestTurnsItself { return g_own_world; }
++ (BOOL)guestIsPad { return g_guest_is_a_pad; }
+//@@METHODS@@
+@end
+// For an app of iOS 8 or later alone, and none is turned here.
+@implementation Ios32TurnCoordinator
+@end
+struct Session { ObjCBridge* bridge; App* app; };
+static Session* g_session;
+static uint64_t g_session_number = 1;
+struct FollowAnswer { bool valid; };
+static bool g_rotation_unanswered = false, g_asking_the_turn = false, g_following_the_device = true;
+static bool g_asked_controller_rotation = false;
+static int g_turned_by_the_guest = 0, g_turned_for_a_page = 0, g_device_set_in_the_launch = 0;
+static void (^g_settle_handler)(void) = nil;
+static void (^g_device_set_handler)(NSInteger) = ^(NSInteger to) { say([NSString stringWithFormat:@"host %ld", (long)to]); };
+static double guestLinkedSdk(NSString*) { return g_sdk; }
+static bool guestLinkedBefore(NSString*, double sdk) { return g_sdk < sdk; }
+static bool guestLinkedBeforeIOS8(NSString*) { return g_sdk < 8.0; }
+static unsigned guestSupportedOrientationMask(NSString*) { return 1u << 3; }
+static double secondsOfATurn(long, long) { return 0.3; }
+static void controllersToldOfATurn(UIViewController*, NSMutableArray*, int, bool) {}
+static std::string whyTheGuestTurns(const ios32::TurnRule&, UIViewController*) { return ""; }
+static void turnWithTheDeviceLater(int, int, uint64_t, int) { say(@"later"); }
+static bool g_declines = false;
+static BOOL askGuestController(UIViewController* vc, SEL asks, long o) {
+    if (g_declines) g_rotation_unanswered = true;
+    if (g_declines) return NO;
+    return ((BOOL (*)(id, SEL, long))objc_msgSend)(vc, asks, o);
+}
+
+// A controller that says what it is asked and takes what it has come to take.
+@interface Asked : UIViewController
+@property(nonatomic) unsigned takes;
+@property(nonatomic, copy) NSString* called;
+@end
+@implementation Asked
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o {
+    const bool yes = (self.takes >> o & 1u) != 0;
+    say([NSString stringWithFormat:@"%@%ld%@", self.called, (long)o, yes ? @"+" : @"-"]);
+    // Nothing it says of the bar is heard while the rule asks.
+    if (!g_asking_the_turn) say(@"(the turn's own question)");
+    return yes;
+}
+@end
+// A framework's, which answers for itself.
+@interface UIMailPage : UIViewController
+@end
+@implementation UIMailPage
+@end
+
+static UIViewController* g_top;
+static UIViewController* guestTopController(UIWindow** w, UIViewController** root, bool* adopted) {
+    *w = nil;
+    *root = g_top;
+    *adopted = false;
+    return g_top;
+}
+static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge*, long from, long to, NSArray*, NSArray*, id,
+                       bool (^question)(void), void (^)(void)) {
+    for (ios32::TurnStep step : steps) {
+        if (step == ios32::TurnStep::kDevice) ios32::noteTheDeviceWasTurnedTo((int)to);
+        if (step == ios32::TurnStep::kQuestion && !question()) return false;
+        if (step == ios32::TurnStep::kWillRotate) say([NSString stringWithFormat:@"will %ld", to]);
+        if (step == ios32::TurnStep::kBar) ios32::noteTheGuestWasTurnedTo((int)to);
+        if (step == ios32::TurnStep::kDeviceNotification) say(@"notification");
+        if (step == ios32::TurnStep::kDidRotate) say([NSString stringWithFormat:@"did from %ld", from]);
+    }
+    return true;
+}
+//@@GUEST@@
+
+static void said(const char* name, const char* when) {
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    printf("%s, %s: %s; bar %d\n", name, when, g_said.count ? [g_said componentsJoinedByString:@" "].UTF8String : "-", g_told);
+    [g_said removeAllObjects];
+}
+// The rule is asked as the follower asks it: about the controller that is on top, where it has not been.
+static void follow() {
+    ios32::TurnRule r;
+    UIViewController* top = nil;
+    turnRuleNow(g_told, &r, &top);
+}
+static Asked* asked(NSString* called, unsigned takes) {
+    Asked* one = [Asked new];
+    one.called = called;
+    one.takes = takes;
+    return one;
+}
+static constexpr unsigned kUpright = 1u << 1, kDown = 1u << 2, kAcross = 1u << 3 | 1u << 4, kAll = kUpright | kAcross;
+// An app in landscape from its launch whose controller takes both, and `then` since.
+static Asked* launched(unsigned then) {
+    g_told = 3;
+    g_device_turned_to = g_turned_by_the_guest = g_turned_for_a_page = 0;
+    g_device_lies = -1;
+    Asked* const under = asked(@"", kAcross);
+    g_top = under;
+    follow();
+    under.takes = then;
+    [g_said removeAllObjects];
+    return under;
+}
+static void scene(const char* name, unsigned then, UIViewController* page, int held = 0) {
+    Asked* const under = launched(then);
+    if (held) onGuestSetsItsDevice(held);
+    said(name, "before");
+    turnForAPage((__bridge void*)page, (__bridge void*)under, true);
+    g_top = page;
+    said(name, "up");
+    // The host's scene turns after the app, and is no turn of the device.
+    const int host = g_told;
+    [Ios32Runtime theDeviceTurnedTo:host from:host];
+    follow();
+    said(name, "followed");
+    g_top = under;
+    turnForAPage((__bridge void*)page, nullptr, false);
+    said(name, "taken away");
+    [Ios32Runtime theDeviceTurnedTo:g_told from:g_told];
+    said(name, "later");
+}
+
+int main(int, char**) {
+    @autoreleasepool {
+        g_said = [NSMutableArray new];
+        method_setImplementation(class_getInstanceMethod([UIDevice class], @selector(userInterfaceIdiom)),
+                                 imp_implementationWithBlock(^NSInteger(id) { return g_host_is_a_pad; }));
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification object:nil queue:nil
+                                                      usingBlock:^(NSNotification*) { say(@"notification"); }];
+        ObjCBridge bridge;
+        App* app = [App new];
+        app.directory = @"/";
+        app.identifier = @"com.example.game";
+        Session session{&bridge, app};
+        g_session = &session;
+        UIViewController* (^page)(unsigned) = ^UIViewController*(unsigned takes) { return asked(@"page ", takes); };
+
+        scene("upright", kUpright, page(kUpright));
+        scene("all", kAll, page(kAll));
+        scene("back", kUpright, page(kAll));
+        scene("page", kAcross, page(kUpright));
+        scene("held", kAll, page(kUpright), 3);
+        scene("held.back", kAll, page(kAcross), 1);
+        scene("plain", kAll, [UIViewController new], 3);
+        scene("held, as nobody said", kAll, page(kUpright));
+        scene("down", kDown, page(kAll));
+        g_host_is_a_pad = true;
+        scene("down on a pad", kDown, page(kAll));
+        g_host_is_a_pad = false;
+
+        for (bool turned : {true, false}) {
+            const char* const name = turned ? "turned" : "turned.no";
+            launched(turned ? kAll : kAcross);
+            onGuestSetsItsDevice(1);
+            said(name, "upright");
+            onGuestSetsItsDevice(3);
+            said(name, "across");
+        }
+
+        // The person turns the device: whether the scene is let go there is asked again.
+        auto holds = [](const char* name, int way) {
+            const BOOL other = [Ios32Runtime theDeviceIsHeldIn:way];
+            follow();
+            said(name, other ? "another answer" : "as before");
+        };
+        launched(kAll);
+        holds("held upright, and it takes that now", 1);
+        holds("held upright again", 1);
+        launched(kAcross);
+        holds("held upright, and it refuses that still", 1);
+        launched(kAll);
+        g_busy = true;
+        holds("held upright, and it is busy", 1);
+        g_busy = false;
+        g_declines = true;
+        turnForAPage((__bridge void*)page(kUpright), nullptr, false);
+        g_declines = false;
+        ios32::TurnRule kept;
+        UIViewController* about = nil;
+        turnRuleNow(3, &kept, &about);
+        printf("a question declined: 0x%x is kept\n", kept.accepts);
+        g_device_turned_to = 1;
+        holds("held as the app is shown already", 3);
+        holds("lying flat", 5);
+        g_sdk = 6.1;
+        launched(kAll);
+        holds("linked against 6.1", 1);
+        scene("linked against 6.1", kUpright, page(kUpright));
+        g_sdk = 4.3;
+        g_own_world = true;
+        scene("an app that turns its own world", kUpright, page(kUpright));
+        g_own_world = false;
+        scene("a framework's own page", kAll, [UIMailPage new]);
+        g_following_the_device = false;
+        scene("before the launch is over", kUpright, page(kUpright));
+        g_following_the_device = true;
+        g_guest_is_a_pad = true;
+        UIViewController* const sheet = page(kUpright);
+        sheet.modalPresentationStyle = UIModalPresentationFormSheet;
+        scene("a sheet on a pad", kUpright, sheet);
+        UIViewController* const whole = page(kUpright);
+        whole.modalPresentationStyle = UIModalPresentationFullScreen;
+        scene("a whole page on a pad", kUpright, whole);
+        g_guest_is_a_pad = false;
+        // A page put up over another controller than the one on the screen.
+        Asked* const under = launched(kUpright);
+        turnForAPage((__bridge void*)page(kUpright), (__bridge void*)[UIViewController new], true);
+        said("over a controller that is not shown", "up");
+        // And over a page of the one that is: its navigation controller's is asked for.
+        UIViewController* const holder = [[UINavigationController alloc] initWithRootViewController:under];
+        g_top = holder;
+        turnForAPage((__bridge void*)page(kUpright), (__bridge void*)under, true);
+        said("over a page of a navigation controller", "up");
+        setenv("IOS32_TURN", "4", 1);
+        scene("told its orientation by hand", kUpright, page(kUpright));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_page_decides_which_way_an_era_app_is_shown() -> None:
+    """An app linked before iOS 6 is turned for a page that goes up or has gone, and asked again as the device turns.
+
+    A controller that had come to take another orientation was heard at the device's next turn, or as a page went up and was
+    taken away on the next line, which was how an app had itself turned. Its answers were kept from the launch here, and a game
+    that is played upright by two people at one table stayed across, with a third of its table outside the screen.
+    """
+    print("\na page decides which way an app of before iOS 6 is shown")
+    runtime = read_source("core/host/guest_runtime.mm")
+    header = (ROOT / "core/include/ios32/objc_bridge.h").read_text()
+    facts = (ROOT / _BRIDGE / "selectors_slots_settings.mm").read_text()
+    calls = (ROOT / _BRIDGE / "call_guest.mm").read_text()
+    guest = "".join(_cut(runtime, head) for head in (
+        "static bool eraAcceptsTheTurn(", "static UIViewController* eraAnswerer(", "static bool theGuestAnswersForItsTurn("))
+    guest += "static char kFollowAccepts;\nstatic FollowAnswer g_follow;\n"
+    guest += "".join(_cut(runtime, head) for head in (
+        "static void keepTheAnswer(ObjCBridge* b, UIViewController* c, long o, bool yes) {", "static int answersNow(",
+        "static bool askTheGuestNow(", "static bool turnRuleNow(",
+        "static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {",
+        "bool onGuestSetsItsDevice(int device) {", "static int wayUpFor(",
+        "static void turnForAPage(void* page, void* presenter, bool up) {"))
+    methods = "".join(_cut(runtime, head) for head in (
+        "+ (void)theDeviceTurnedTo:(NSInteger)to from:(NSInteger)from {", "+ (BOOL)theDeviceIsHeldIn:(NSInteger)way {"))
+    # The methods come after what they call.
+    program = (_PAGE_DECIDES_DRIVER
+               .replace("//@@RULE@@", _part(header, "struct TurnRule {", "\n};\n") + "\n};\n")
+               .replace("//@@STEPS@@", _part(header, "enum class TurnStep : int {", "\n};\n") + "\n};\n")
+               .replace("//@@DEVICE@@", _cut(facts, "void noteTheDeviceWasSetTo(int device) {") +
+                        _cut(facts, "int deviceToldAsItIs() {"))
+               .replace("//@@CORE@@", _cut(calls, "unsigned orientationsTheGuestTurnsTo(const TurnRule& rule) {") +
+                        _cut(calls, "std::vector<TurnStep> stepsOfATurn("))
+               .replace("//@@METHODS@@\n@end", "@end")
+               .replace("//@@GUEST@@", guest + "@interface Ios32Runtime (Turns)\n@end\n@implementation Ios32Runtime (Turns)\n" +
+                        methods + "@end\n"))
+    program = program.replace("static Session* g_session;", "static Session* g_session;\n"
+                              "@interface Ios32Runtime (Told)\n+ (void)theDeviceTurnedTo:(NSInteger)to from:(NSInteger)from;\n"
+                              "+ (BOOL)theDeviceIsHeldIn:(NSInteger)way;\n@end")
+    why, lines = _catalyst_run(program, "page_decides")
+    check("the runtime's parts build and run", why, "")
+    said = dict(lines)
+    phone = {what: answer for (_, what), answer in _phone("device_mind_iphone5_ios9.txt").items()}
+
+    def bar(answer: str) -> str:
+        return answer.rsplit("; ", 1)[-1]
+
+    # What the controller below the page is told, in its order: the page is asked and told nothing of it here.
+    def told(answer: str) -> list[str]:
+        return re.findall(r"(?<!page )(?:will \d|did from \d)", answer)
+
+    cases = ("upright", "all", "back", "held", "held.back", "plain")
+    whens = ("before", "up", "taken away", "later")
+    check("the bar is where the phone's is, before, with the page up, once it is gone and after",
+          {(c, w): bar(said.get(f"{c}, {w}", "")) for c in cases for w in whens},
+          {(c, w): bar(phone[f"{c}, {w}"]) for c in cases for w in whens})
+    check("...the controller under it is told of each turn what it is told there",
+          {(c, w): told(said.get(f"{c}, {w}", "")) for c in cases for w in whens[1:3]},
+          {(c, w): told(phone[f"{c}, {w}"]) for c in cases for w in whens[1:3]})
+    check("...a page that takes what the one under it refuses turns nothing (it stands upright in the landscape screen)",
+          [said.get(f"page, {w}") for w in whens], ["-; bar 3", "page 3- page 1+ 1-; bar 3", "3+; bar 3", "-; bar 3"])
+    order = re.findall(r"(?<!page )\d[+-]", phone["down, taken away"])
+    check("the orientations are tried in the phone's order, and upside down on a pad alone",
+          (re.findall(r"(?<!page )\d[+-]", said.get("down on a pad, taken away", "")), bar(said.get("down on a pad, later", "")),
+           said.get("down, taken away")),
+          (list(dict.fromkeys(order)), bar(phone["down, later"]), "3- 1- 4-; bar 3"))
+    check("the device is where it was: no question of a turn's own, no notification, and the host is turned after",
+          (said.get("upright, up"), said.get("upright, followed"), said.get("held, taken away")),
+          ("page 3- page 1+ 1+ will 1 did from 3 host 1; bar 1", "page 2- page 3- page 4- page 1+; bar 1",
+           "3+ will 3 did from 1 host 3; bar 3"))
+    check("...and the device is held as the app was shown, where nobody has said how: an app that takes both goes back",
+          (said.get("held, as nobody said, up"), said.get("held, as nobody said, taken away")),
+          ("page 3- page 1+ 1+ will 1 did from 3 host 1; bar 1", "3+ will 3 did from 1 host 3; bar 3"))
+    whens = ("upright", "across")
+    asks = {w: re.sub(r"\(the turn's own question\) | notification| host \d", "", said.get(f"turned, {w}", "")) for w in whens}
+    check("a device that turns is heard by what the controller answers then, yes or no",
+          (asks, [bar(said.get(f"turned.no, {w}", "")) for w in whens]),
+          ({w: phone[f"turned, {w}"] for w in whens}, [bar(phone[f"turned.no, {w}"]) for w in whens]))
+    check("held another way, it is asked once whether it takes that now, and the scene is let go there where it does",
+          {k: v for k, v in said.items() if k.startswith(("held upright", "held as the app", "lying flat"))},
+          {"held upright, and it takes that now, another answer": "1+; bar 3",
+           "held upright again, as before": "-; bar 3",
+           "held upright, and it refuses that still, as before": "1-; bar 3",
+           "held upright, and it is busy, as before": "-; bar 3",
+           "held as the app is shown already, as before": "notification; bar 3",
+           "lying flat, as before": "-; bar 3"})
+    check("...a question the guest was too busy for is no answer", said.get("a question declined"), "0x18 is kept")
+    still = ("an app that turns its own world", "a framework's own page", "before the launch is over", "a sheet on a pad",
+             "told its orientation by hand", "linked against 6.1")
+    check("nothing is turned, or asked, for a page that decides nothing",
+          {c: (said.get(f"{c}, up"), bar(said.get(f"{c}, later", ""))) for c in still}, {c: ("-; bar 3", "bar 3") for c in still})
+    check("...nor for one over a controller that is not shown, and a page's holder is asked for it",
+          (bar(said.get("a whole page on a pad, up", "")), said.get("over a controller that is not shown, up"),
+           bar(said.get("over a page of a navigation controller, up", ""))), ("bar 1", "-; bar 3", "bar 1"))
+    bind = (ROOT / _BRIDGE / "bind_classes.mm").read_text()
+    shown = bind[bind.index("(bridge->guestOwnsController(shown) || Ios32GuestPresentsAPlainOne(shown))) {"):]
+    gone = bind[bind.index("UIViewController* to = Ios32DismissalGoesTo(self);"):]
+    hook = "if (g_page_hook) g_page_hook((void*)going, (void*)to, false);"
+    check("the bridge tells of a page before UIKit has it, and of its going once the transition is made",
+          (_in_order(shown, "g_page_hook((void*)shown, (void*)self, true);", "was)(self, sel, shown, animated,"),
+           gone.count(hook), _in_order(gone, "bridge->finishTransition((void*)going, false, animated);", hook),
+           "\n    setGuestPageHook(turnForAPage);\n" in runtime), (True, 2, True, True))
+    follow = read_source("ios32/Ios32App.swift")
+    check("the launcher asks as the device turns", _in_order(
+        follow[follow.index("static func watchTheDevice("):], "UIDevice.orientationDidChangeNotification",
+        "let taken = Ios32Runtime.theDeviceIsHeld(in: UIDevice.current.orientation.rawValue)",
+        "if taken || turnedItself != nil { tick() }"), True)
+    check("...and docs/debugging.md says how it is left out",
+          "- `IOS32_TURN_FOR_A_PAGE=0`" in (ROOT / "docs/debugging.md").read_text(), True)
 
 
 _FIRST_ON_THE_SCREEN_DRIVER = r"""// Written by tests/checks/turns.py, check_the_first_controller_decides_where_the_app_says_it_is_upright.
