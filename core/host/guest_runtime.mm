@@ -1437,7 +1437,7 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
         return false;
     };
     const bool draws = gl(v, 0);
-    if (guess && guestGLViewBesideTheController(vc)) return;
+    if (guess && !unnamed && guestGLViewBesideTheController(vc)) return;
     long now = ios32::hostInterfaceOrientation();
     if (!unnamed && now != UIInterfaceOrientationLandscapeLeft &&
         now != UIInterfaceOrientationLandscapeRight)

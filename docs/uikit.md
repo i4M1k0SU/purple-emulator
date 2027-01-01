@@ -1887,8 +1887,10 @@ two thirds of the screen's width, its lower third cut off
 
 An app whose GL view lies straight in the window, beside a controller with
 nothing to show, turns its own world and is given an upright screen
-(`guestGLViewBesideTheController`). A controller whose own view draws with GL
-has something to show: the main nib of one game holds an EAGLView it never
+(`guestGLViewBesideTheController`) -- where its plist names a landscape. One that
+names none is turned for its controller like any other, and the GL view stays where
+it was on the glass: see "An app that names no orientation" below. A controller whose
+own view draws with GL has something to show: the main nib of one game holds an EAGLView it never
 makes a surface for, under its controller's. A GL view in front of the
 controller's is the one that counts whatever that one has: a game puts its
 controllers' pages into the window and brings its GL view to the front of them.
@@ -2031,11 +2033,14 @@ pixels a point. So such a view is made the window's own there, level
 plist named the landscape, and a root controller's as well as one put straight
 into the window.
 
-An app that names no orientation, or all four, began upright, and UIKit asked
+An app that names no orientation, or all four, or portraits alone in
+`UISupportedInterfaceOrientations`, began upright, and UIKit asked
 its first controller for that. One that refused was asked for the landscapes,
 LandscapeLeft first, and its view was turned to the first it took there and
 then, with the device upright (`fw.turned.only3.gl` and `.only4.gl` of a bundle
-that names all four, or nothing). The same is done here
+that names all four, or nothing; `fw.asked.shown` of one that names portrait). A GL
+view that lay in the window beside the controller's changed nothing in that
+(`fw.asked.gl`). The same is done here
 (`aViewIsTurnedUnlessItTakesPortrait`): the guest is told that landscape from
 then on, and the settle that holds such an app sideways gives it the screen.
 Turned only as the window was shown, the view of a game that makes its GL view
