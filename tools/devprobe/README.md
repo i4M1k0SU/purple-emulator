@@ -624,6 +624,10 @@ device says before a run; a case under fixed conditions reads none of it.
   many values it writes, and what they are in a new context.
   `fw.gles.environment.<mode>.<format>`: the pixel each of ES 1.1's texture
   environments makes of a texture of each format.
+  `fw.gles.flat.<colours|lit>.<primitive>.<flat|flat.elements|smooth>`: which
+  vertex's colour each primitive of a draw has, or the colour between several;
+  `fw.gles.flat.covers.<primitive>`: whether `GL_FLAT` draws the pixels
+  `GL_SMOOTH` does, with the back faces culled and with the front ones.
   `fw.gles.buffers.<ES1|ES2>.<kind>`: what mapping, filling and unmapping a
   buffer says where none is bound, where it was given no data yet or none of it,
   and of one of sixteen bytes. What they run is `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's

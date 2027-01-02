@@ -977,14 +977,15 @@ bool GlesBridge::ffProgram(int variant) {
     // coordinate, and one whose points carry their own sizes. See ffBind.
     const bool sprite0 = (variant & 512) != 0;
     const bool size_array = (variant & 1024) != 0;
+    const bool flat = (variant & 4096) != 0;
     // Whether the normal is renormalised is not a variant bit: it is the
     // u_normalise uniform, set on every bind.
     std::string vs =
         ffVertexSource(units, per_vertex_color,
                        skinned ? FixedFunction::kPalette : 0, clipped, fogged, lit,
-                       color_material, size_array);
+                       color_material, size_array, flat);
     std::string fs = ffFragmentSource(units > 0, per_vertex_color, units, alpha_test,
-                                      clipped, fogged, lit, sprite0);
+                                      clipped, fogged, lit, sprite0, flat);
     GLuint stage[2] = {glCreateShader(GL_VERTEX_SHADER),
                        glCreateShader(GL_FRAGMENT_SHADER)};
     const std::string* src[2] = {&vs, &fs};
@@ -1047,14 +1048,15 @@ bool GlesBridge::ffProgram(int variant) {
     ff_.u_texmtx[variant] = glGetUniformLocation(prog, "u_texmtx");
     ff_.u_point_size[variant] = glGetUniformLocation(prog, "u_point_size");
     ff_.u_point_range[variant] = glGetUniformLocation(prog, "u_point_range");
-    NSLog(@"ios32: fixed-function variant %d (%s, %s colour, %s%s%s%s%s%s) is program %u",
+    NSLog(@"ios32: fixed-function variant %d (%s, %s colour, %s%s%s%s%s%s%s) is program %u",
           variant,
           units == 0 ? "untextured"
                      : unit1_alone ? "unit one alone" : units == 1 ? "one unit" : "two units",
           per_vertex_color ? "per-vertex" : "flat",
           skinned ? "skinned" : "rigid", alpha_test ? ", alpha-tested" : "",
           clipped ? ", clipped" : "", fogged ? ", fogged" : "",
-          sprite0 ? ", point sprite" : "", size_array ? ", sized per point" : "", prog);
+          sprite0 ? ", point sprite" : "", size_array ? ", sized per point" : "",
+          flat ? ", one colour a primitive" : "", prog);
     return true;
 }
 
@@ -1161,6 +1163,9 @@ bool GlesBridge::ffBind() {
                              ff_.array_on[6] && metalGlUnitTextureHasImage(1);
     const int first = unit1_alone ? 1 : 0;
     const bool drawn_textured = textured || unit1_alone;
+    // One colour a primitive, where its vertices can have more than one. A
+    // point is its one vertex's, and the driver's ES 2.0 cannot be asked.
+    const bool flat = ff_.shade_model == 0x1D00 && (ff_.array_on[2] || lit) && !ff_.drawing_points && metalGlActive();
     int variant = (drawn_textured ? 1 : 0) | (unit1_alone ? 2048 : 0) |
                   (ff_.array_on[2] ? 2 : 0) |
                   (two_units ? 4 : 0) | (skinned ? 8 : 0) |
@@ -1168,7 +1173,7 @@ bool GlesBridge::ffBind() {
                   (ff_.fog_on ? 64 : 0) | (lit ? 128 : 0) |
                   (lit && ff_.color_material ? 256 : 0) |
                   (textured && sprite0 ? 512 : 0) |
-                  (ff_.drawing_points && ff_.array_on[7] ? 1024 : 0);
+                  (ff_.drawing_points && ff_.array_on[7] ? 1024 : 0) | (flat ? 4096 : 0);
     if (!ffProgram(variant)) return false;
     glUseProgram(ff_.program[variant]);
     // The product is formed here rather than as the guest builds each stack,

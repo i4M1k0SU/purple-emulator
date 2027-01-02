@@ -350,8 +350,22 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     // and nothing else. Left undone, a fan was handed to Metal as a triangle
     // list and came out as unrelated triangles -- an explosion drawn with one
     // was a scattering of wedges rather than a disc.
-    if (mode == GL_TRIANGLE_FAN || mode == GL_LINE_LOOP) {
-        const GLsizei out_count = mode == GL_TRIANGLE_FAN ? 3 * (count - 2) : count + 1;
+    //
+    // And under GL_FLAT every one of them, into a list: a primitive's colour is
+    // its last vertex's in ES 1.1 and its first's in Metal, so each is written
+    // out from its last on, a triangle the same way round. A line from its
+    // other end leaves out the pixel of the other end, so its first vertex is
+    // given the colour instead (attribute two; GlesBridge::ffProgram), but for
+    // a lit one, whose colour is made in the shader.
+    const bool flat = p.t.uses_flat && mode != GL_POINTS;
+    const bool lines = mode == GL_LINES || mode == GL_LINE_STRIP || mode == GL_LINE_LOOP;
+    if (flat || mode == GL_TRIANGLE_FAN || mode == GL_LINE_LOOP) {
+        const GLsizei primitives = mode == GL_TRIANGLES    ? count / 3
+                                   : mode == GL_LINES      ? count / 2
+                                   : mode == GL_LINE_STRIP ? count - 1
+                                   : mode == GL_LINE_LOOP  ? (count > 1 ? count : 0)
+                                                           : count - 2;
+        const GLsizei out_count = flat || !lines ? primitives * (lines ? 2 : 3) : count + 1;
         if (out_count <= 0) { drawVoid(); return; }
         std::vector<float>& in = s.vertex_staging;
         // Kept between draws rather than made here. A quad drawn as a fan is
@@ -364,7 +378,32 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
             memcpy(&out[(size_t)dst * stride_floats], &in[(size_t)src * stride_floats],
                    stride_floats * sizeof(float));
         };
-        if (mode == GL_TRIANGLE_FAN) {
+        if (flat) {
+            uint32_t colour_at = 0, colour_floats = 0, at = 0;
+            bool lit = false;
+            for (const VertexInput& input : p.inputs) {
+                if (input.location == 2) colour_at = at, colour_floats = input.components;
+                lit |= input.location == 5;
+                at += input.components;
+            }
+            for (GLsizei i = 0; i < primitives; ++i) {
+                if (lines) {
+                    const GLsizei from = mode == GL_LINES ? 2 * i : i, to = (from + 1) % count;
+                    emit(2 * i, lit ? to : from);
+                    emit(2 * i + 1, lit ? from : to);
+                    if (!lit)
+                        memcpy(&out[(size_t)2 * i * stride_floats + colour_at],
+                               &in[(size_t)to * stride_floats + colour_at], colour_floats * sizeof(float));
+                    continue;
+                }
+                const GLsizei from = mode == GL_TRIANGLES ? 3 * i : i;
+                const bool turned = mode == GL_TRIANGLE_STRIP && (i & 1);
+                emit(3 * i, from + 2);
+                emit(3 * i + 1, mode == GL_TRIANGLE_FAN ? 0 : turned ? from + 1 : from);
+                emit(3 * i + 2, turned ? from : from + 1);
+            }
+            mode = lines ? GL_LINES : GL_TRIANGLES;
+        } else if (mode == GL_TRIANGLE_FAN) {
             for (GLsizei i = 1; i + 1 < count; ++i) {
                 emit((i - 1) * 3 + 0, 0);
                 emit((i - 1) * 3 + 1, i);

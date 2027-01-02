@@ -124,8 +124,10 @@ std::string ffLightingBody(bool color_material) {
 
 std::string ffVertexSource(int units, bool per_vertex_color, int palette,
                            bool clipped, bool fogged, bool lit,
-                           bool color_material, bool size_array) {
+                           bool color_material, bool size_array, bool flat) {
     const bool textured = units > 0;
+    // GL_FLAT's colour, one a primitive; the renderer's draw puts its vertex first.
+    const std::string color = flat ? "ios32_flat varying vec4 v_color;\n" : "varying vec4 v_color;\n";
     // Every variant writes the point size, which only GL_POINTS reads: ES 1.1
     // gives each point glPointSize's size, and a shader that never says so
     // leaves it at whatever the driver defaults to, which is one pixel.
@@ -151,7 +153,7 @@ std::string ffVertexSource(int units, bool per_vertex_color, int palette,
         // than joining it. When GL_COLOR_MATERIAL is on the vertex colour is
         // the material, so the attribute is still read -- ffBind is what makes
         // sure the guest is filling it.
-        s += "varying vec4 v_color;\n";
+        s += color;
         if (color_material) s += "attribute vec4 a_color;\n";
     }
     if (clipped) {
@@ -187,7 +189,7 @@ std::string ffVertexSource(int units, bool per_vertex_color, int palette,
                  "varying vec2 v_texcoord1;\n";
     }
     if (per_vertex_color && !lit)
-        s += "attribute vec4 a_color;\nvarying vec4 v_color;\n";
+        s += "attribute vec4 a_color;\n" + color;
     s += "void main() {\n";
     if (clipped || fogged || lit) s += "  vec4 eye = u_mv * a_position;\n";
     if (clipped) {
@@ -271,7 +273,7 @@ int ffTextureBaseClass(unsigned base_format) {
 
 std::string ffFragmentSource(bool textured, bool per_vertex_color, int units,
                              bool alpha_test, bool clipped, bool fogged,
-                             bool lit, bool sprite0) {
+                             bool lit, bool sprite0, bool flat) {
     std::string s = "precision mediump float;\n";
     if (clipped) s += "varying vec4 v_clipA;\nvarying vec2 v_clipB;\n";
     // The three parameters arrive together because two of the three modes use
@@ -309,7 +311,7 @@ std::string ffFragmentSource(bool textured, bool per_vertex_color, int units,
     // glUniform3f and glUniform1f, so the colour arrives in two pieces.
     // A lit draw's colour is a varying whatever the guest's arrays say: the
     // lighting equation produced it and glColor4f had no part in the answer.
-    if (per_vertex_color || lit) s += "varying vec4 v_color;\n";
+    if (per_vertex_color || lit) s += flat ? "ios32_flat varying vec4 v_color;\n" : "varying vec4 v_color;\n";
     else s += "uniform vec3 u_rgb;\nuniform float u_alpha;\n";
     const std::string cf =
         (per_vertex_color || lit) ? "v_color" : "vec4(u_rgb, u_alpha)";

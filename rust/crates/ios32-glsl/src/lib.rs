@@ -150,6 +150,8 @@ pub struct Reflection {
     /// target is a texture: it does when it reads gl_PointCoord or takes dFdy, both of which are
     /// turned over on the drawable. The name is the first of the two.
     pub uses_point_coord: bool,
+    /// True when a varying has one value a primitive, its first vertex's.
+    pub uses_flat: bool,
     /// Varyings the fragment shader reads that the vertex shader never declares, which is a program
     /// OpenGL ES refuses to link.
     pub unwritten_varyings: Vec<Vec<u8>>,
@@ -236,6 +238,7 @@ fn translate_into(
     }
 
     let linked = link::link(&shaders)?;
+    reflection.uses_flat = linked.varyings.iter().any(|g| g.flat);
     reflect::number_attributes(&linked, bound_attribs, reflection)?;
     let layout = reflect::lay_out(&linked, reflection)?;
     reflect::mark_read(&linked, &layout, reflection);

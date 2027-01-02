@@ -81,7 +81,7 @@ static std::string said(const GlslProgram& p) {
     }
     s += "] size=" + std::to_string(p.uniform_size) + " samplers=" + std::to_string(p.sampler_count) +
          " discard=" + std::to_string(p.uses_discard ? 1 : 0) + " pointcoord=" +
-         std::to_string(p.uses_point_coord ? 1 : 0) + " unwritten=[";
+         std::to_string(p.uses_point_coord ? 1 : 0) + (p.uses_flat ? " flat" : "") + " unwritten=[";
     for (size_t i = 0; i < p.unwritten_varyings.size(); ++i)
         s += (i ? "," : "") + oneLine(p.unwritten_varyings[i]);
     return s + "]";
@@ -100,7 +100,8 @@ static const char* tamper(GlslProgram& p, size_t turn) {
         "uniform.is_int", "uniform.is_bool", "uniform.is_sampler", "uniform.is_cube",
         "uniform.is_shadow", "uniform.sampler_index",
         "uniform.sampler_elements", "uniform.in_vertex", "uniform.in_fragment", "uniform_size",
-        "sampler_count", "uses_discard", "uses_point_coord", "unwritten_varyings"};
+        "sampler_count", "uses_discard", "uses_point_coord", "uses_flat",
+        "unwritten_varyings"};
     const size_t count = sizeof kFields / sizeof *kFields;
     for (size_t step = 0; step < count; ++step) {
         const char* field = kFields[(turn + step) % count];
@@ -143,6 +144,7 @@ static const char* tamper(GlslProgram& p, size_t turn) {
         else if (f == "sampler_count") ++p.sampler_count;
         else if (f == "uses_discard") p.uses_discard = !p.uses_discard;
         else if (f == "uses_point_coord") p.uses_point_coord = !p.uses_point_coord;
+        else if (f == "uses_flat") p.uses_flat = !p.uses_flat;
         else p.unwritten_varyings.push_back("!");
         return field;
     }

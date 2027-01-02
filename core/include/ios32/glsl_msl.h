@@ -118,6 +118,10 @@ struct GlslProgram {
     // one target and dFdy's sign on the other. The name is the first of them.
     bool uses_point_coord = false;
 
+    // True when a varying has one value a primitive, GL_FLAT's colour, which
+    // Metal takes from the primitive's first vertex and ES 1.1 from its last.
+    bool uses_flat = false;
+
     // Varyings the fragment shader reads that the vertex shader never declares,
     // which is a program OpenGL ES refuses to link:
     //

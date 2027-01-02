@@ -2,7 +2,8 @@
 // values a call takes and refuses; fw.gles.kept.<ES1|ES2>.<what>, what the
 // glGets say of what was set; fw.gles.names.<ES1|ES2>.<glGet>, every name each
 // answers; and fw.gles.environment.<mode>.<format>, the pixel ES 1.1's texture
-// environment makes; and fw.gles.buffers.<ES1|ES2>.<kind>, what mapping a
+// environment makes; fw.gles.flat.<colours|lit>.<primitive>, the vertex each
+// primitive of a draw has its colour of; and fw.gles.buffers.<ES1|ES2>.<kind>, what mapping a
 // buffer says. What they run is fw_gles_state.h.
 
 #import "fw_gl.h"
@@ -47,4 +48,8 @@ DP_CASE(fw_gles_buffers, behaviour) {
 
 DP_CASE(fw_gles_environment, behaviour) {
     inNew(c, @"fw.gles.environment", 1, 4, ^(FWGLSay say) { FWGLEnvironment(say); });
+}
+
+DP_CASE(fw_gles_flat, behaviour) {
+    inNew(c, @"fw.gles.flat", 1, 32, ^(FWGLSay say) { FWGLFlat(say); });
 }

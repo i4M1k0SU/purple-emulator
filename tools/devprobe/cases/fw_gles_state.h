@@ -15,6 +15,7 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
+#include <math.h>
 
 // ES 1.1's own, which the ES 2.0 headers do not have.
 #ifdef __cplusplus
@@ -48,6 +49,12 @@ void glTexEnvfv(GLenum target, GLenum pname, const GLfloat *params);
 void glEnableClientState(GLenum array);
 void glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
 void glTexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
+void glColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
+void glNormalPointer(GLenum type, GLsizei stride, const GLvoid *pointer);
+void glDisableClientState(GLenum array);
+void glLightfv(GLenum light, GLenum pname, const GLfloat *v);
+void glMaterialfv(GLenum face, GLenum pname, const GLfloat *v);
+void glTranslatef(GLfloat x, GLfloat y, GLfloat z);
 void glLoadIdentity(void);
 void glScalef(GLfloat x, GLfloat y, GLfloat z);
 void *glMapBufferOES(GLenum target, GLenum access);
@@ -471,6 +478,156 @@ static void FWGLEnvironment(FWGLSay say) {
         }
         GL(DeleteTextures)(1, t);
     }
+}
+
+// ---- a colour a primitive
+//
+// Which vertex's colour each primitive of a draw has, one after the other, read
+// where it is halfway, or the pixel's red, green and blue where it is none's:
+// six vertices of six colours ("colours"), or of six normals under a light from
+// the front ("lit"), and with GL_FLAT and with GL_SMOOTH. A texture's
+// coordinates run over a primitive either way ("textured": the texel on its
+// left and on its right, in the colour of a vertex), and GL_FLAT draws the
+// pixels GL_SMOOTH does, of corners between pixels and with the back faces
+// culled and the front ones ("covers").
+static NSString *whoseColour(int x, int y, BOOL lit) {
+    static const GLubyte of[6][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}, {0, 255, 255}, {255, 0, 255}};
+    GLubyte p[4] = {0, 0, 0, 0};
+    GL(ReadPixels)(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+    for (int v = 0; v < 6; v++) {
+        int far = 0;
+        for (int i = 0; i < 3; i++) far = MAX(far, abs(p[i] - (lit ? 40 * (v + 1) : of[v][i])));
+        if (far <= 3) return [NSString stringWithFormat:@"%d", v];
+    }
+    return [NSString stringWithFormat:@"(%d %d %d)", p[0], p[1], p[2]];
+}
+
+// An array in a buffer of its own, left bound, given thirty-two bytes at a time.
+static void inABuffer(GLuint buffer, const void *of, GLsizeiptr bytes) {
+    GL(BindBuffer)(GL_ARRAY_BUFFER, buffer);
+    GL(BufferData)(GL_ARRAY_BUFFER, bytes, NULL, GL_STATIC_DRAW);
+    for (GLsizeiptr at = 0; at < bytes; at += 32) GL(BufferSubData)(GL_ARRAY_BUFFER, at, 32, (const char *)of + at);
+}
+
+// Which of a target 32 wide's pixels are drawn on, by their alpha.
+static void drawnOn(BOOL *on) {
+    for (int y = 0; y < 32; y++) {
+        GLubyte row[128] = {0};
+        GL(ReadPixels)(0, y, 32, 1, GL_RGBA, GL_UNSIGNED_BYTE, row);
+        for (int x = 0; x < 32; x++) on[y * 32 + x] = row[x * 4 + 3] != 0;
+    }
+}
+
+static void FWGLFlat(FWGLSay say) {
+    static const GLubyte colours[32] = {255, 0,   0, 255, 0, 255, 0,   255, 0,   0, 255, 255,
+                                        255, 255, 0, 255, 0, 255, 255, 255, 255, 0, 255, 255};
+    // The corners in pixels of a target 32 wide, and where each primitive is read.
+    static const struct {
+        const char *name;
+        GLenum mode;
+        int vertices, primitives;
+        GLfloat at[16];
+        int read[8];
+    } kinds[] = {
+        {"triangles", 4, 6, 2, {0, 0, 16, 0, 0, 16, 16, 16, 32, 16, 16, 32}, {4, 4, 20, 20}},
+        {"strip", 5, 6, 4, {0, 0, 0, 32, 16, 0, 16, 32, 32, 0, 32, 32}, {4, 8, 11, 24, 20, 8, 27, 24}},
+        {"fan", 6, 6, 4, {0, 0, 32, 0, 32, 16, 32, 32, 16, 32, 0, 32}, {24, 6, 26, 20, 18, 26, 6, 24}},
+        {"lines", 1, 6, 3, {4.5f, 4.5f, 20.5f, 4.5f, 4.5f, 12.5f, 20.5f, 12.5f, 4.5f, 20.5f, 20.5f, 20.5f}, {12, 4, 12, 12, 12, 20}},
+        {"lineStrip", 3, 4, 3, {4.5f, 4.5f, 20.5f, 4.5f, 20.5f, 20.5f, 4.5f, 20.5f}, {12, 4, 20, 12, 12, 20}},
+        {"lineLoop", 2, 4, 4, {4.5f, 4.5f, 20.5f, 4.5f, 20.5f, 20.5f, 4.5f, 20.5f}, {12, 4, 20, 12, 12, 20, 4, 12}}};
+    static const GLushort order[20] = {5, 4, 3, 2, 1, 0};
+    GLfloat normals[24] = {0};
+    GLuint buffers[8] = {0};
+    GL(GenBuffers)(4, buffers);
+    for (int v = 0; v < 6; v++) {
+        const GLfloat z = 40.0f * (v + 1) / 255.0f;
+        normals[v * 3] = sqrtf(1.0f - z * z), normals[v * 3 + 1] = 0, normals[v * 3 + 2] = z;
+    }
+    static const GLfloat front[8] = {0, 0, 1, 0}, white[8] = {1, 1, 1, 1}, black[8] = {0, 0, 0, 1};
+    GL(MatrixMode)(0x1701);
+    GL(LoadIdentity)();
+    GL(Scalef)(1 / 16.0f, 1 / 16.0f, 1);
+    GL(Translatef)(-16, -16, 0);
+    GL(EnableClientState)(0x8074);
+    GL(Lightfv)(0x4000, 0x1203, front);
+    GL(LightModelfv)(0xb53, black);
+    GL(Materialfv)(0x408, 0x1200, black);
+    GL(Materialfv)(0x408, 0x1201, white);
+    for (int lit = 0; lit < 2; lit++) {
+        GL(DisableClientState)(lit ? 0x8076 : 0x8075);
+        GL(EnableClientState)(lit ? 0x8075 : 0x8076);
+        inABuffer(buffers[0], colours, sizeof colours);
+        GL(ColorPointer)(4, GL_UNSIGNED_BYTE, 0, NULL);
+        inABuffer(buffers[1], normals, sizeof normals);
+        GL(NormalPointer)(GL_FLOAT, 0, NULL);
+        if (lit) GL(Enable)(0xb50), GL(Enable)(0x4000);
+        for (int k = 0; k < (int)(sizeof kinds / sizeof *kinds); k++) {
+            inABuffer(buffers[2], kinds[k].at, sizeof kinds[k].at);
+            GL(VertexPointer)(2, GL_FLOAT, 0, NULL);
+            for (int how = 0; how < 3; how++) {
+                GL(ShadeModel)(how == 2 ? 0x1d01 : 0x1d00);
+                GL(ClearColor)(0.5f, 0.5f, 0.5f, 1);
+                GL(Clear)(GL_COLOR_BUFFER_BIT);
+                // The elements name the vertices from the last to the first.
+                if (how == 1) GL(DrawElements)(kinds[k].mode, kinds[k].vertices, GL_UNSIGNED_SHORT, order + 6 - kinds[k].vertices);
+                else GL(DrawArrays)(kinds[k].mode, 0, kinds[k].vertices);
+                NSMutableArray *const whose = [NSMutableArray array];
+                for (int i = 0; i < kinds[k].primitives; i++)
+                    [whose addObject:whoseColour(kinds[k].read[i * 2], kinds[k].read[i * 2 + 1], lit)];
+                const GLenum e = GL(GetError)();
+                static const char *const names[] = {"flat", "flat.elements", "smooth"};
+                say([NSString stringWithFormat:@"%s.%s.%s", lit ? "lit" : "colours", kinds[k].name, names[how]],
+                    [NSString stringWithFormat:@"%@%@", [whose componentsJoinedByString:@" "],
+                                               e ? [NSString stringWithFormat:@", error %x", e] : @""]);
+            }
+        }
+    }
+    GL(Disable)(0xb50);
+    GL(DisableClientState)(0x8075);
+    GL(EnableClientState)(0x8076);
+    static const GLfloat between[16] = {3.2f, 5.7f, 21.6f, 4.3f, 8.9f, 17.1f, 27.4f, 15.8f, 12.3f, 28.6f, 29.7f, 26.2f};
+    inABuffer(buffers[2], between, sizeof between);
+    GL(VertexPointer)(2, GL_FLOAT, 0, NULL);
+    GL(ClearColor)(0, 0, 0, 0);
+    GL(Enable)(GL_CULL_FACE);
+    for (int k = 0; k < (int)(sizeof kinds / sizeof *kinds); k++) {
+        NSMutableArray *const faces = [NSMutableArray array];
+        for (int front = 0; front < 2; front++) {
+            BOOL on[2][1024];
+            GL(CullFace)(front ? GL_FRONT : GL_BACK);
+            for (int smooth = 0; smooth < 2; smooth++) {
+                GL(ShadeModel)(smooth ? 0x1d01 : 0x1d00);
+                GL(Clear)(GL_COLOR_BUFFER_BIT);
+                GL(DrawArrays)(kinds[k].mode, 0, 6);
+                drawnOn(on[smooth]);
+            }
+            int drawn = 0, other = 0;
+            for (int i = 0; i < 1024; i++) drawn += on[1][i], other += on[0][i] != on[1][i];
+            [faces addObject:other ? [NSString stringWithFormat:@"%d others", other] : drawn ? @"the same" : @"none"];
+        }
+        say([NSString stringWithFormat:@"covers.%s", kinds[k].name], [faces componentsJoinedByString:@", "]);
+    }
+    GL(Disable)(GL_CULL_FACE);
+    static const GLubyte texels[32] = {255, 255, 255, 255, 0, 0, 0, 255};
+    static const GLfloat across[8] = {0, 0, 0, 1, 1, 0, 1, 1};
+    static const GLfloat corners[8] = {0, 0, 0, 32, 32, 0, 32, 32};
+    GLuint t[8] = {0};
+    GL(GenTextures)(1, t);
+    GL(BindTexture)(GL_TEXTURE_2D, t[0]);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    GL(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+    GL(Enable)(GL_TEXTURE_2D);
+    GL(EnableClientState)(0x8078);
+    GL(BindBuffer)(GL_ARRAY_BUFFER, 0);
+    GL(TexCoordPointer)(2, GL_FLOAT, 0, across);
+    GL(VertexPointer)(2, GL_FLOAT, 0, corners);
+    GL(ShadeModel)(0x1d00);
+    GL(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
+    say(@"textured.strip.flat", [NSString stringWithFormat:@"%@ %@, %@ %@", whoseColour(6, 4, NO), whoseColour(20, 4, NO),
+                                                           whoseColour(12, 28, NO), whoseColour(26, 28, NO)]);
+    GL(DeleteTextures)(1, t);
+    GL(DeleteBuffers)(4, buffers);
 }
 
 // ---- a buffer mapped into memory
