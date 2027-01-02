@@ -648,7 +648,15 @@
     migrateGuestDirectories(app.identifier);
     s->bridge->setGuestHasTheContainer(standaloneAppsRoot() != nil);
     s->bridge->setGuestKeychain(systemKeychain());
-    s->bridge->setGuestContainer(app.identifier.UTF8String);
+    const std::string homeless = s->bridge->setGuestContainer(app.identifier.UTF8String);
+    if (!homeless.empty()) {
+        // It would write where the launcher does, and over what the last app
+        // without one left there.
+        if (error) *error = @(homeless.c_str());
+        s->bridge->shutdown();
+        retireSession(s);
+        return NO;
+    }
     // Where a device starts every app: at the root. The process does not stay
     // there -- a guest that changes directory leaves it wherever it went, and
     // this process runs the next guest too -- and a guest of this era opens

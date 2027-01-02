@@ -560,7 +560,12 @@
     //
     // What the guest is told is a short container of links rather than the
     // real paths; see the definition.
-    void setGuestContainer(const std::string& bundle_id);
+    //
+    // Answers nothing, or what to tell the person where the guest has no home:
+    // it must not run then, for it would write where the launcher does.
+    std::string setGuestContainer(const std::string& bundle_id);
+    // What it says for the NSError that kept it from making one.
+    static std::string whyNoHome(const void* error);
     // Ends the session: the guest stops executing, stops being heard and
     // stops being seen. Everything it allocated is deliberately left alive --
     // a CADisplayLink or a queued callback can still fire after this, and it

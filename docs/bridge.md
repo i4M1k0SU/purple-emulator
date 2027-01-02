@@ -909,6 +909,28 @@ put into went in, by each of the three sends that were asked, and was the mask n
 off and the view put in (`ios32TakesItsMaskIn`). The phone's `-maskView` goes on naming it
 and ours answers nil, or UIKit would refuse the next view that is put in.
 
+### The properties a class is asked for
+
+A model layer asks the runtime what its class declares (`class_copyPropertyList`,
+`class_getProperty`), walks the classes above it and reads or sets each name it was given.
+Two answers of today's runtime are not those of the app's day.
+
+`-hash`, `-superclass`, `-description` and `-debugDescription` became properties of the
+NSObject protocol in iOS 8, and with them of NSObject and of the framework's classes that
+adopt a protocol below it. On an iPhone 5 of iOS 9 NSObject lists 25, and key-value coding
+refuses one of them (`fw.proplist.*`, `tools/devprobe/cases/fw_property_list.m`); today it
+refuses others. An advertising library of 2011 reads all the names up to NSObject with
+`-dictionaryWithValuesForKeys:`, so there was none such on the systems it was written for,
+and here the exception ended the game's `-application:didFinishLaunchingWithOptions:`. So
+an app linked before iOS 8 is told of no property of NSObject's or of its protocol's, and
+of none by those four names on a framework's class (`aPropertySince8`). Where a model is
+given the key "description", it finds no property and passes over it, as it did.
+
+A class may declare a property again that a class above it has, and a model that has a
+`description` of its own always does. `class_addProperty` refuses that, though a class
+out of an image lists it, each with its own type. The bridge keeps those aside
+(`properties_aside_`) and puts them in the list and before the other by name.
+
 ### A class of the system's that a nib names
 
 A nib can name a class of the system's as a view's custom one, and UIKit then

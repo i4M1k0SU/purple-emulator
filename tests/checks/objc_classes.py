@@ -2817,7 +2817,7 @@ def check_a_guest_class_keeps_its_own_name() -> None:
            "made = allocateClassPairAsRegistered(super ? super : [NSObject class]," in alloc,
            "cls = allocateClassPairAsRegistered(super, reg_name.c_str(), 0);" in src),
           (True, True, True))
-    home = src[src.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
+    home = src[src.index("std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
     home = home[:home.index("\n}\n")]
     check("the guest's home holds a link to its bundle, under the bundle's own name",
           ("[container stringByAppendingPathComponent:bundle.lastPathComponent]" in home,
@@ -4000,6 +4000,150 @@ def check_a_running_thread_started_again_runs_on() -> None:
     check("both ways a send is made ask", both.count("if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {"), 2)
 
 
+# What the runtime's lists say of properties NSObject took in iOS 8. Each function answers one word, a bit for a name
+# that is there.
+_PROPERTIES = """
+typedef struct objc_property *objc_property_t;
+@interface NSObject { Class isa; }
+@end
+@interface NSURLRequest : NSObject
+@end
+@interface Model : NSObject { int number; id word; }
+@property(nonatomic, assign) int number;
+@property(nonatomic, assign) id word;
+@end
+@implementation Model
+@synthesize number, word;
+@end
+@interface Titled : Model { id description; }
+@property(nonatomic, assign) id description;
+@end
+@implementation Titled
+@synthesize description;
+@end
+@interface Third : Model { short number3; }
+@property(nonatomic, assign) short number;
+@end
+@implementation Third
+@synthesize number = number3;
+@end
+@interface Fourth : Model { char number4; }
+@property(nonatomic, assign) char number;
+@end
+@implementation Fourth
+@synthesize number = number4;
+@end
+@interface Request : NSURLRequest
+@end
+@implementation Request
+@end
+@protocol NSObject
+@end
+extern Class objc_getClass(const char *);
+extern Class class_getSuperclass(Class);
+extern objc_property_t *class_copyPropertyList(Class, unsigned *);
+extern objc_property_t *protocol_copyPropertyList(void *, unsigned *);
+extern void *objc_getProtocol(const char *);
+extern objc_property_t class_getProperty(Class, const char *);
+extern const char *property_getName(objc_property_t);
+extern const char *property_getAttributes(objc_property_t);
+static const char *const names[] = {"number", "word", "description", "hash", "URL"};
+static int same(const char *a, const char *b) {
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+static int among(objc_property_t *all, unsigned n) {
+    int found = 0;
+    for (unsigned i = 0; i < n; i++)
+        for (int k = 0; k < 5; k++)
+            if (same(property_getName(all[i]), names[k])) found |= 1 << k;
+    return found;
+}
+int upToTheRoot(void) {
+    int found = 0;
+    unsigned all = 0;
+    for (Class c = objc_getClass("Model"); c; c = class_getSuperclass(c)) {
+        unsigned n = 0;
+        objc_property_t *list = class_copyPropertyList(c, &n);
+        found |= among(list, n);
+        all += n;
+    }
+    return found | (all > 2 ? 0x100 : 0);
+}
+static int asked(const char *name) {
+    int found = 0;
+    for (int k = 0; k < 5; k++)
+        if (class_getProperty(objc_getClass(name), names[k])) found |= 1 << k;
+    return found;
+}
+int byName(void) { return asked("Model"); }
+int byNameOfItsOwn(void) { return asked("Titled"); }
+int byNameBelowAFrameworks(void) { return asked("Request"); }
+int ofAFrameworks(void) {
+    unsigned n = 0;
+    objc_property_t *list = class_copyPropertyList(objc_getClass("NSURLRequest"), &n);
+    return among(list, n);
+}
+static int listed(const char *name, char *type) {
+    unsigned n = 0;
+    objc_property_t *list = class_copyPropertyList(objc_getClass(name), &n);
+    *type = n ? property_getAttributes(list[0])[1] : 0;
+    return n;
+}
+int listedAgain(void) {
+    char a, b, c;
+    int n = listed("Titled", &a) + listed("Third", &b) + listed("Fourth", &c);
+    return n << 24 | a << 16 | b << 8 | c;
+}
+static int typeOf(const char *name) { return property_getAttributes(class_getProperty(objc_getClass(name), "number"))[1]; }
+int typesByName(void) { return typeOf("Model") << 16 | typeOf("Third") << 8 | typeOf("Fourth"); }
+int ofTheProtocol(void) {
+    unsigned n = 9;
+    objc_property_t *list = protocol_copyPropertyList(objc_getProtocol("NSObject"), &n);
+    return n ? among(list, n) : list ? 0x100 : 0;
+}
+"""
+
+_PROPERTIES_STUB = _FOUNDATION_STUB.replace(
+    "dyld_stub_binder ]",
+    "dyld_stub_binder, _objc_getClass, _class_getSuperclass, _class_copyPropertyList, _protocol_copyPropertyList, "
+    "_objc_getProtocol, _class_getProperty, _property_getName, _property_getAttributes, _objc_getProperty, _objc_setProperty ]").replace(
+    "NSOperation ]", "NSOperation, NSURLRequest ]")
+
+
+@tier("mac")
+def check_a_property_nsobject_took_in_ios_8_is_kept_from_an_older_app() -> None:
+    """NSObject lists no property to an app linked before iOS 8, and no name of its protocol's is one.
+
+    A model of an advertising library's reads what its classes declare, up to NSObject, and hands all the names to
+    -dictionaryWithValuesForKeys: -- today's NSObject has one that raises for, as an iPhone 5's of iOS 9 has, and the
+    game's -application:didFinishLaunchingWithOptions: ended there.
+
+    And a property of the app's own by one of those names, or by any a class above has, is listed as its image says:
+    class_addProperty refuses it."""
+    print("\na property NSObject took in iOS 8 is kept from an older app")
+    entries = ("upToTheRoot", "byName", "byNameOfItsOwn", "byNameBelowAFrameworks", "ofAFrameworks", "ofTheProtocol")
+    again = ("listedAgain", "typesByName")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _PROPERTIES, _PROPERTIES_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: "0x" + addr for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        old, new = ({name: _answer_of(image, at[name], sdk=sdk) for name in entries + again}
+                    for sdk in ("7.1", "8.0"))
+    check("an app linked with 7.1 finds its own two on the way up to NSObject, and no more", old["upToTheRoot"], 0b00011)
+    check("...and asked by name, neither -description nor -hash is a property", old["byName"], 0b00011)
+    check("...but for one it has declared", old["byNameOfItsOwn"], 0b00111)
+    check("a framework's class has the others it had, and a class below it",
+          (old["ofAFrameworks"], old["byNameBelowAFrameworks"]), (0b10000, 0b10000))
+    check("...and the protocol none, and no list", old["ofTheProtocol"], 0)
+    check("an app linked with 8.0 is told all there are", [new[name] for name in entries],
+          [0x10F, 0b01111, 0b01111, 0b11100, 0b11100, 0b01100])
+    check("a class that declares one again, by a name a class above it has, lists it, each with a type of its own",
+          [told["listedAgain"] for told in (old, new)], [3 << 24 | ord("@") << 16 | ord("s") << 8 | ord("c")] * 2)
+    check("...and is asked for it by name, and the class above for its own",
+          [told["typesByName"] for told in (old, new)], [ord("i") << 16 | ord("s") << 8 | ord("c")] * 2)
+
+
 _STILL_AT_WORK = """
 @interface NSObject { Class isa; }
 + (id)alloc;
@@ -4768,9 +4912,9 @@ def _swift_below(where: Path) -> tuple[Path, dict[str, str], tuple[int, int]]:
     return where / "a.i32", at, (made, library.count('"cxx_construct"'))
 
 
-def _answer_of(image: Path, address: str, *also: str) -> object:
+def _answer_of(image: Path, address: str, *also: str, sdk: str = "8.0") -> object:
     """What the guest's function there returns, or how the run ended."""
-    r = subprocess.run([str(M32RUN), str(image), *also, "--classes", "0", "--linked-sdk", "8.0", "--guestcall", address],
+    r = subprocess.run([str(M32RUN), str(image), *also, "--classes", "0", "--linked-sdk", sdk, "--guestcall", address],
                        capture_output=True, text=True, errors="replace", timeout=120)
     word = re.search(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", re.sub(r"\033\[[0-9;]*m", "", r.stdout))
     return int(word[1].replace("zero", "0"), 0) if word else (r.returncode, r.stderr[-300:])

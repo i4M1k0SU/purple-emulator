@@ -3647,6 +3647,27 @@ enum GuestTransition {
         for item in items { item.hidesSharedBackground = item.customView != nil }
     }
 
+    /// Leaves a space out of a navigation bar where that is nearer to what the app
+    /// asked for than what UIKit makes of it.
+    ///
+    /// An app of iOS 7 put a space of less than nothing before a button to bring it
+    /// nearer the bar's end: a view 16 points in stood 6 in after one of -10. Since iOS
+    /// 26 a space is a thing of the bar's as a button is, 8 points wide at the least,
+    /// and beside a view, whose ground is hidden, it is 12 from it besides: such a view
+    /// stood 36 points in, and two with 10 between them 34 apart. With its own ground
+    /// hidden too a space is nothing at all, and the views stand 12 apart.
+    private static func settleSpaces(_ items: [UIBarButtonItem]?) {
+        guard #available(iOS 26.0, *), let items else { return }
+        let spaces = items.map { $0.customView == nil && Ios32Runtime.isAFixedSpace($0) }
+        for i in items.indices where spaces[i] {
+            let before = items.indices.last { $0 < i && !spaces[$0] }
+            let after = items.indices.first { $0 > i && !spaces[$0] }
+            let views = [before, after].filter { $0 != nil && items[$0!].customView != nil }.count
+            let most = CGFloat(before == nil ? 12 * views : 12 + 12 * views)
+            items[i].hidesSharedBackground = (before == nil || views > 0) && items[i].width <= most
+        }
+    }
+
     /// A toolbar is seen through where the app asked for it, but for a
     /// navigation controller's in an app of before iOS 7: its page ended above
     /// the toolbar whatever its style, and an opaque one is what UIKit ends a
@@ -3768,8 +3789,10 @@ enum GuestTransition {
         bar.overrideUserInterfaceStyle = white ? .dark : .unspecified
         for item in bar.items ?? [] {
             if white { item.titleView?.overrideUserInterfaceStyle = .light }
-            settleItems(item.leftBarButtonItems, white: white)
-            settleItems(item.rightBarButtonItems, white: white)
+            for end in [item.leftBarButtonItems, item.rightBarButtonItems] {
+                settleItems(end, white: white)
+                settleSpaces(end)
+            }
             if let one = item.backBarButtonItem { settleItems([one], white: white) }
         }
     }

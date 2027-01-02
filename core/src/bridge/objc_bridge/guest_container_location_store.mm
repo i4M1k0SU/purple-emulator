@@ -124,7 +124,14 @@ void ObjCBridge::openGuestKeychainForProbe(const std::string& bundle_id, const s
     Ios32SetGuestKeychain(@(bundle_id.c_str()), @(directory.c_str()));
 }
 
-void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
+std::string ObjCBridge::whyNoHome(const void* error) {
+    NSError* const e = (NSError*)error;
+    return [e.domain isEqualToString:NSCocoaErrorDomain] && e.code == NSFileWriteOutOfSpaceError
+               ? "There is not enough free space."
+               : "The folders for this app's data could not be made.";
+}
+
+std::string ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     // The shader pairs IOS32_GLSL_CORPUS keeps are this guest's from here.
     glslCorpusSetOrigin(bundle_id);
     guest_home_.clear();
@@ -163,7 +170,7 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
 #if TARGET_OS_IPHONE
     if (!planned) home = NSHomeDirectory();
 #endif
-    if (!home || bundle_id.empty()) return;
+    if (!home || bundle_id.empty()) return {};
     NSFileManager* fm = NSFileManager.defaultManager;
     NSString* ident = @(bundle_id.c_str());
 
@@ -238,20 +245,17 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     NSError* err = nil;
     NSDictionary* was = [fm attributesOfItemAtPath:container error:nil];
     // Anything there that is not the directory this made belongs to someone
-    // else, and the guest sharing the host's own directories is a worse
-    // outcome than taking it away from them.
+    // else, and is not taken away from them.
     if (was && ![was.fileType isEqualToString:NSFileTypeDirectory]) {
-        NSLog(@"ios32: %@ is not a directory; the guest writes where the host does",
-              container);
-        return;
+        NSLog(@"ios32: %@ is not a directory; the guest has no home", container);
+        return whyNoHome(nullptr);
     }
     if (!was && ![fm createDirectoryAtPath:container
               withIntermediateDirectories:NO
                                attributes:nil
                                     error:&err]) {
-        NSLog(@"ios32: could not make %@ (%@); the guest writes where the host does",
-              container, err.localizedDescription);
-        return;
+        NSLog(@"ios32: could not make %@ (%@); the guest has no home", container, err.localizedDescription);
+        return whyNoHome((const void*)err);
     }
 
     // Whose the home was until now, read before anything in it is changed. In a
@@ -272,9 +276,8 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
                 withIntermediateDirectories:YES
                                  attributes:nil
                                       error:&err]) {
-            NSLog(@"ios32: could not make %@ (%@); the guest writes where the host does",
-                  real, err.localizedDescription);
-            return;
+            NSLog(@"ios32: could not make %@ (%@); the guest has no home", real, err.localizedDescription);
+            return whyNoHome((const void*)err);
         }
         NSString* link = [container stringByAppendingPathComponent:leaf];
         NSDictionary* had = [fm attributesOfItemAtPath:link error:nil];
@@ -290,17 +293,16 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
                           : [@"Documents/data" stringByAppendingPathComponent:was_for ?: ident]]
                 stringByAppendingPathComponent:@"Left in home"];
             if (!relinks || !clearHomeLeftover(fm, link, theirs, kept)) {
-                NSLog(@"ios32: %@ is not a link; the guest writes where the host does", link);
-                return;
+                NSLog(@"ios32: %@ is not a link; the guest has no home", link);
+                return whyNoHome(nullptr);
             }
             had = nil;
         }
         if (had) [fm removeItemAtPath:link error:nil];
         if (![fm createSymbolicLinkAtPath:link withDestinationPath:real error:&err]) {
-            NSLog(@"ios32: could not link %@ -> %@ (%@); the guest writes where the "
-                   "host does",
-                  link, real, err.localizedDescription);
-            return;
+            NSLog(@"ios32: could not link %@ -> %@ (%@); the guest has no home", link, real,
+                  err.localizedDescription);
+            return whyNoHome((const void*)err);
         }
     }
 
@@ -375,7 +377,7 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
         [[home stringByAppendingPathComponent:data] stringByAppendingPathComponent:@"Media"]
             .fileSystemRepresentation);
     // The harness asked for the links; the stores below are the launcher's.
-    if (planned) return;
+    if (planned) return {};
     // The guest's preferences go inside the Library half that has just been
     // made, under the name the guest already knows them by:
     // ~/Library/Preferences/<id>.plist. The real path is passed rather than the
@@ -412,6 +414,7 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     NSLog(@"ios32: %@ writes to %@ (%lu bytes), which is %@, %@ and %@",
           ident, container, (unsigned long)guest_home_.size(), layout[@"Documents"],
           layout[@"Library"], layout[@"tmp"]);
+    return {};
 }
 
 namespace {

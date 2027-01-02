@@ -190,6 +190,11 @@
     return s && s->bridge ? (UIView*)s->bridge->groundOfABar((void*)bar) : nil;
 }
 
++ (BOOL)isAFixedSpace:(UIBarButtonItem*)item {
+    Session* s = g_session;
+    return s && s->bridge && s->bridge->isAFixedSpace((void*)item) ? YES : NO;
+}
+
 + (BOOL)guestTurnsItself {
     // IOS32_TURN=1/0 forces the answer for a debugging session, the way
     // IOS32_SCREEN forces the screen. The two are the pair a landscape guest is

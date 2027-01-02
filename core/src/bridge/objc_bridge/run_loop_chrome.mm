@@ -2347,6 +2347,15 @@ void* ObjCBridge::groundOfABar(void* bar) {
 #endif
 }
 
+bool ObjCBridge::isAFixedSpace(void* item) {
+#if TARGET_OS_IPHONE
+    return item && isASpace((UIBarButtonItem*)item) && !isASpaceThatGrows((UIBarButtonItem*)item);
+#else
+    (void)item;
+    return false;
+#endif
+}
+
 // The screen the guest just put up, which nothing else reaches.
 //
 // settleGuestBars says so itself: what its sweep cannot catch is a navigation
