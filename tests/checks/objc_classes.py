@@ -4690,6 +4690,70 @@ def check_an_instance_whose_isa_reads_as_an_address() -> None:
           (said.get("it is an instance of its own class"), said.get("it answers its own method")), ("yes", "7"))
 
 
+_ONLY_ALLOCATED = """
+typedef signed char BOOL;
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+@end
+@interface UIViewController : NSObject
+- (void)setTitle:(id)title;
+- (int)uikitAsksFor:(int)way;
+@end
+static int asked;
+@interface Turns : UIViewController
+@end
+@implementation Turns
+- (BOOL)shouldAutorotateToInterfaceOrientation:(int)way { asked++; return way != 2; }
+@end
+@interface KeepsToItself : Turns
+@end
+@implementation KeepsToItself
+- (id)init { return self; }
+@end
+// Upright in the ones, the two landscapes in the tens and the hundreds.
+static int answers(Turns *of) { return [of uikitAsksFor:1] + 10 * [of uikitAsksFor:3] + 100 * [of uikitAsksFor:4]; }
+static Turns *titled(Turns *of) { [of setTitle:0]; return of; }
+int initialised(void) { return answers(titled([[Turns alloc] init])); }
+int allocated(void) { return answers(titled([Turns alloc])); }
+int itsOwnInit(void) { return answers(titled([[KeepsToItself alloc] init])); }
+int askedFirst(void) { return answers([Turns alloc]); }
+int initialisedLater(void) { Turns *of = titled([Turns alloc]); return answers([of init]); }
+int stillAsked(void) { Turns *of = titled([Turns alloc]); asked = 0; [of uikitAsksFor:3]; return asked; }
+int askedByItself(void) { return [titled([Turns alloc]) shouldAutorotateToInterfaceOrientation:3]; }
+"""
+
+
+@tier("mac")
+def check_a_controller_only_allocated_turns_nothing() -> None:
+    """UIKit turned no view of a controller that was allocated and never initialised, whatever it answers.
+
+    On an iPhone 5 (tools/devprobe's fw.turned.raw.*) such a controller is asked once, says yes, and its view stays
+    upright in the window; so does the navigation controller whose page it is. A game that was written over such a
+    controller drew its landscape itself, in an upright view. Here the bridge gives the controller the initialiser
+    today's UIKit needs, its yes was taken, the view was turned to 480x320, and the game was on its side.
+
+    m32run --host-controller makes a UIViewController for the guest's to be below, which asks as UIKit does.
+    """
+    print("\na controller that was only allocated")
+    stub = _FOUNDATION_STUB.replace("dyld_stub_binder ]", "dyld_stub_binder, _objc_msgSend, _objc_alloc, _objc_alloc_init ]") \
+        .replace("NSOperation ]", "NSOperation, UIViewController ]")
+    want = {"initialised": 111, "allocated": 1, "itsOwnInit": 1, "askedFirst": 1, "initialisedLater": 111,
+            "stillAsked": 1, "askedByItself": 1}
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _ONLY_ALLOCATED, stub)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        r = subprocess.run([str(M32RUN), str(image), "--host-controller", "--classes", "0", "--linked-sdk", "3.0",
+                            *(word for name in want for word in ("--guestcall", hex(at[name])))],
+                           capture_output=True, text=True, timeout=120)
+        said = {int(addr, 16): int(word or "0", 16) for addr, word in
+                re.findall(r"^  call 0x([0-9a-f]+)  returned (?:zero|.*0x([0-9a-f]+))$",
+                           re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)}
+    check("UIKit's question is asked, and answered no for a landscape until the guest initialises it",
+          {name: said.get(at[name]) for name in want}, want)
+
+
 # A library's classes and what Swift puts below them, in files of their own as they are built: what one file sees of
 # another's class is its header. _SWIFT_BELOW's classes are made Swift's afterwards, by the two things the runtimes go by:
 # a bit of the class's data word, and the flags after it.
