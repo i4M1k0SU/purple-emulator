@@ -765,13 +765,14 @@ fn said(p: &Program) -> String {
         .collect();
     let unwritten: Vec<String> = p.unwritten_varyings.iter().map(|v| one_line(v)).collect();
     s += &format!(
-        " A[{}] U[{}] size={} samplers={} discard={} pointcoord={} unwritten=[{}]",
+        " A[{}] U[{}] size={} samplers={} discard={} pointcoord={}{} unwritten=[{}]",
         attributes.join(","),
         uniforms.join(","),
         p.uniform_size,
         p.sampler_count,
         u8::from(p.uses_discard),
         u8::from(p.uses_point_coord),
+        if p.uses_flat { " flat" } else { "" },
         unwritten.join(",")
     );
     s
@@ -1065,6 +1066,30 @@ fn dfdy_takes_its_sign_from_the_target() {
     );
     assert!(!plain.reflection.uses_point_coord);
     assert!(!String::from_utf8_lossy(plain.msl.as_ref().expect("translated")).contains("_pointCoordFlip"));
+}
+
+/// The fixed function's own qualifier, for GL_FLAT: the varying is one a primitive in the struct
+/// that crosses, whether or not that is the one the shaders see, and the backend is told. `flat`,
+/// which GLSL ES 1.00 keeps for later, is no more a qualifier than it was.
+#[test]
+fn a_flat_varying_is_one_a_primitive() {
+    for (and, crosses) in [("", "struct Ios32Varying {"), ("varying mat2 m;\n", "struct Ios32VaryingIO {")] {
+        let vs =
+            format!("attribute vec4 a;\nios32_flat varying vec4 v;\n{and}void main() {{ v = a; gl_Position = a; }}\n");
+        let fs = format!("ios32_flat varying vec4 v;\n{and}void main() {{ gl_FragColor = v; }}\n");
+        let p = run(vs.as_bytes(), fs.as_bytes());
+        let msl = String::from_utf8_lossy(p.msl.as_ref().expect("translated")).into_owned();
+        let shape = msl.split(crosses).nth(1).and_then(|rest| rest.split('}').next()).expect("the struct");
+        assert!(shape.contains("    float4 v [[flat]];\n"), "{shape}");
+        assert!(p.reflection.uses_flat);
+        let smooth = run(vs.replace("ios32_flat ", "").as_bytes(), fs.replace("ios32_flat ", "").as_bytes());
+        assert!(!smooth.reflection.uses_flat);
+        assert_eq!(String::from_utf8_lossy(smooth.msl.as_ref().expect("translated")), msl.replace(" [[flat]]", ""));
+    }
+    for refused in ["ios32_flat attribute vec4 a;\n", "flat varying vec4 v;\n"] {
+        let vs = format!("{refused}void main() {{ gl_Position = vec4(0.0); }}\n");
+        assert!(run(vs.as_bytes(), b"void main() { gl_FragColor = vec4(1.0); }\n").msl.is_err(), "{refused}");
+    }
 }
 
 /// The uniforms a program is listed with: name, whether an array, elements listed.

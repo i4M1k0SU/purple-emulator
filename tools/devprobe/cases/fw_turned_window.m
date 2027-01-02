@@ -33,6 +33,11 @@
 //   fw.turned.own.late     across, half a second after an empty window was shown
 //   fw.turned.own.after    both: half a second later, beside the view of no controller
 //   fw.turned.own.upafter  after, of a view of the window's own upright size
+//   fw.turned.given.*      a controller that is handed its view with -setView:,
+//                          gl, or shown.gl
+//   fw.turned.raw.*        ...and that was never initialised, only allocated:
+//                          gl, shown.gl, root.gl, and nav as the first page
+//                          of a navigation controller (given.nav: initialised)
 // They say something only in a bundle linked before iOS 6 -- the two .number ones
 // in one linked with 6.0 or later -- whose Info.plist
 // starts it in landscape: build.py --sdk 4.3, and the two landscapes in the
@@ -113,6 +118,9 @@ static CGFloat s_ownScale = 1;
 @end
 
 static Class s_controller;  // what make() makes, or nil for the first
+static BOOL s_given;        // its view is handed to it
+static BOOL s_raw;          // ...and it is never initialised
+static BOOL s_inBar;        // a navigation controller's view goes in, with it as its page
 
 static const unsigned kLandscapes = 1u << UIInterfaceOrientationLandscapeRight | 1u << UIInterfaceOrientationLandscapeLeft;
 static NSMutableDictionary *turnedRow;
@@ -131,12 +139,16 @@ static NSString *toldTo(DPTurnedController *vc) {
 }
 
 static void fill(UIWindow *w, BOOL gl, BOOL shownFirst, BOOL asRoot, unsigned accepts) {
-    DPTurnedController *vc = [s_controller ?: [DPTurnedController class] new];
+    const Class kind = s_controller ?: [DPTurnedController class];
+    DPTurnedController *vc = s_raw ? [kind alloc] : [kind new];
     vc.gl = gl;
     vc.accepts = accepts;
     vc.told = [NSMutableArray array];
     if (shownFirst) [w makeKeyAndVisible];
+    if (s_given) vc.view = [[DPTurnedGLView alloc] initWithFrame:w.bounds];
     UIView *v = vc.view;
+    UINavigationController *const bar = s_inBar ? [[UINavigationController alloc] initWithRootViewController:vc] : nil;
+    if (bar) v = bar.view;
     turnedRow = [NSMutableDictionary dictionary];
     turnedRow[@"made"] = shapeOf(v);
     if (asRoot)
@@ -145,11 +157,11 @@ static void fill(UIWindow *w, BOOL gl, BOOL shownFirst, BOOL asRoot, unsigned ac
         [w addSubview:v];
     turnedRow[@"added"] = shapeOf(v);
     turnedRow[@"toldAdded"] = toldTo(vc);
-    turnedRow[@"inside"] = gl ? shapeOf(v.subviews[0]) : @"";
+    turnedRow[@"inside"] = gl && !s_given ? shapeOf(v.subviews[0]) : @"";
     turnedRow[@"root"] = w.rootViewController ? @"yes" : @"no";
     [w makeKeyAndVisible];
     turnedRow[@"visible"] = shapeOf(v);
-    turnedWindow = @[ w, vc ];
+    turnedWindow = @[ w, vc, bar ?: (id)vc ];
 }
 
 static void make(const char *name, BOOL gl, BOOL shownFirst, BOOL asRoot, unsigned accepts) {
@@ -170,8 +182,8 @@ static void report(DPCase *c, const char *name) {
                        DPJStr(turnedRow[@"toldAdded"]), @"inside", DPJStr(turnedRow[@"inside"]), @"root",
                        DPJStr(turnedRow[@"root"]), @"visible", DPJStr(turnedRow[@"visible"]), @"window", DPJStr(shapeOf(w)), @"screen",
                        DPJStr(NSStringFromCGSize([UIScreen mainScreen].bounds.size)),
-                       @"later", DPJStr(shapeOf(vc.view)), @"told", DPJStr(toldTo(vc)), @"statusBar",
-                       @([UIApplication sharedApplication].statusBarOrientation), nil));
+                       @"later", DPJStr(shapeOf([turnedWindow[2] view])), @"told", DPJStr(toldTo(vc)), @"statusBar",
+                       @([UIApplication sharedApplication].statusBarOrientation), @"its", @(vc.interfaceOrientation), nil));
     w.hidden = YES;
     turnedWindow = nil;
 }
@@ -235,6 +247,32 @@ DP_LAUNCH_CASE(fw_turned_own_root_made, device) {
     s_ownRoot = YES;
     makeOwn("fw.turned.own.root", 2, -M_PI_2, YES);
 }
+static void makeGiven(const char *name, BOOL raw, BOOL shownFirst, BOOL asRoot) {
+    if (turnedName) return;
+    s_given = YES;
+    s_raw = raw;
+    make(name, YES, shownFirst, asRoot, kLandscapes);
+}
+DP_LAUNCH_CASE(fw_turned_given_gl_made, device) { makeGiven("fw.turned.given.gl", NO, NO, NO); }
+DP_LAUNCH_CASE(fw_turned_given_shown_gl_made, device) { makeGiven("fw.turned.given.shown.gl", NO, YES, NO); }
+DP_LAUNCH_CASE(fw_turned_raw_gl_made, device) { makeGiven("fw.turned.raw.gl", YES, NO, NO); }
+DP_LAUNCH_CASE(fw_turned_raw_shown_gl_made, device) { makeGiven("fw.turned.raw.shown.gl", YES, YES, NO); }
+DP_LAUNCH_CASE(fw_turned_raw_root_gl_made, device) { makeGiven("fw.turned.raw.root.gl", YES, NO, YES); }
+DP_LAUNCH_CASE(fw_turned_given_nav_made, device) {
+    s_inBar = !turnedName;
+    makeGiven("fw.turned.given.nav", NO, NO, NO);
+}
+DP_LAUNCH_CASE(fw_turned_raw_nav_made, device) {
+    s_inBar = !turnedName;
+    makeGiven("fw.turned.raw.nav", YES, NO, NO);
+}
+DP_CASE(fw_turned_given_nav, device) { report(c, "fw.turned.given.nav"); }
+DP_CASE(fw_turned_raw_nav, device) { report(c, "fw.turned.raw.nav"); }
+DP_CASE(fw_turned_given_gl, device) { report(c, "fw.turned.given.gl"); }
+DP_CASE(fw_turned_given_shown_gl, device) { report(c, "fw.turned.given.shown.gl"); }
+DP_CASE(fw_turned_raw_gl, device) { report(c, "fw.turned.raw.gl"); }
+DP_CASE(fw_turned_raw_shown_gl, device) { report(c, "fw.turned.raw.shown.gl"); }
+DP_CASE(fw_turned_raw_root_gl, device) { report(c, "fw.turned.raw.root.gl"); }
 DP_CASE(fw_turned_plain, device) { report(c, "fw.turned.plain"); }
 DP_CASE(fw_turned_gl, device) { report(c, "fw.turned.gl"); }
 DP_CASE(fw_turned_shown_plain, device) { report(c, "fw.turned.shown.plain"); }

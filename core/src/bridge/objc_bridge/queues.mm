@@ -353,6 +353,12 @@ void ObjCBridge::noteUninitialised(const void* obj, const void* cls) {
 
 void ObjCBridge::hostInitIfRaw(void* receiver, const void* start,
                                const char* sel_name) {
+    // `init`, `initWithX:`, `initForX:` -- but not `initialize` or a getter
+    // called `initialised`, which are not initialisers and would spend the
+    // mark on nothing.
+    const bool initialiser = sel_name && strncmp(sel_name, "init", 4) == 0 &&
+                             (sel_name[4] == '\0' || isupper((unsigned char)sel_name[4]));
+    if (initialiser && !only_allocated_.empty()) only_allocated_.erase(receiver);
     if (uninitialised_.empty() || !receiver) return;
     auto it = uninitialised_.find(receiver);
     if (it == uninitialised_.end()) return;
@@ -373,13 +379,7 @@ void ObjCBridge::hostInitIfRaw(void* receiver, const void* start,
     // next.
     static Class vc = objc_getClass("UIViewController");
     if (!host || !vc || !classDescendsFrom((const void*)host, vc)) return;
-    // `init`, `initWithX:`, `initForX:` -- but not `initialize` or a getter
-    // called `initialised`, which are not initialisers and would spend the
-    // mark on nothing.
-    if (sel_name && strncmp(sel_name, "init", 4) == 0 &&
-        (sel_name[4] == '\0' || isupper((unsigned char)sel_name[4]))) {
-        return;
-    }
+    if (initialiser) return;
     // ...and only if nothing has been in there yet. The mark says the guest
     // never sent an initialiser through this bridge, which is not the same as
     // nobody having initialised the object: UIKit builds a controller out of a
@@ -409,6 +409,7 @@ void ObjCBridge::hostInitIfRaw(void* receiver, const void* start,
               sel_name ? "-" : "a framework is handed it as an argument",
               sel_name ? sel_name : "");
     }
+    only_allocated_.insert(receiver);
     imp((id)receiver, @selector(initWithNibName:bundle:), nil, nil);
 }
 

@@ -999,6 +999,11 @@ def check_a_disposed_queue_is_gone_before_it_is_freed() -> None:
     e = src[src.index('sym == "_AudioQueueEnqueueBuffer"'):]
     check("...and an enqueue on a queue with none is refused",
           "if (!q->host) { ret(kAudio_ParamError); return true; }" in e[:3000], True)
+    done = src[src.index("void queueBufferDone("):]
+    done = done[:done.index("\n}\n")]
+    check("...and the buffers the dispose gives back are not taken for ones the queue never had",
+          0 < done.find("q->finished.push_back(guest);") < done.find("    if (!q->host) return;\n")
+          < done.find("a queue finished with a buffer it was not given"), True)
 
 
 @tier("anywhere")

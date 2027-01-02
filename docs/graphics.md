@@ -138,7 +138,7 @@ the parser's calls is a pointer to the node an expression is from the first
 costs what 64 did.
 
 What shaders come to, by the translators' own count, found by lowering the
-limit until one was refused: 15 for the deepest of the 1280 fixed-function
+limit until one was refused: 15 for the deepest of the 2240 fixed-function
 pairs, 11 for the deepest of the shader files of four archives, no more than
 10 for GLKit's 3625 programs and for `tests/shaders`. By the text
 (`tools/compat/glsl_corpus_scan.py --nesting`), the same four archives: seven
@@ -336,6 +336,18 @@ in one of ES 2.0:
   colour before to the environment's own by the texture's colour; a dot product
   is one number for the three colours, and `GL_DOT3_RGBA`'s for the alpha as
   well; and the combiner reads black for the colour of a `GL_ALPHA` texture.
+- **What `GL_FLAT` draws.** Each triangle and each line in one colour, its last
+  vertex's, whether the vertices have colours of their own or are lit; texture
+  coordinates and fog run over it all the same. The shaders the fixed function
+  is made of are variants of their own for it (4096 in the word), which say
+  `ios32_flat varying`, a qualifier of the translator's for them, since GLSL ES
+  1.00 has none. Metal takes the primitive's first vertex where ES 1.1 takes the
+  last, so the draw writes each one out with its last vertex in front, a
+  triangle the same way round. A line keeps its direction, by which the pixel
+  at one of its ends is left out, and its first vertex is given the colour
+  instead; a lit line, whose colour is made in the shader, is the exception and
+  is drawn from its other end. The driver of the other backend speaks ES 2.0
+  and is not asked: `GL_FLAT` is drawn smooth there, and said so.
 - **What mapping a buffer says.** `glMapBufferOES` maps a whole buffer and only
   to be written. One with nothing in it -- just bound, or given no bytes -- is
   mapped as well: where it lies is a null, without an error, and the unmap after

@@ -140,6 +140,7 @@ static inline size_t lowerRun(const uint8_t* bytes, size_t n, uint32_t addr, boo
 }
 
 #include "m32run/host_blocks.cpp"
+#include "m32run/host_controller.cpp"
 
 namespace {
 
@@ -4159,6 +4160,7 @@ static int run(int argc, char** argv) {
         else if (!strcmp(argv[i], "--threadends")) { do_run = true; do_threadends = true; }
         else if (!strcmp(argv[i], "--keyed")) { do_run = true; do_keyed = true; }
         else if (!strcmp(argv[i], "--lookalike")) { do_run = true; do_lookalike = true; }
+        else if (!strcmp(argv[i], "--host-controller")) makeHostController();
         else if (!strcmp(argv[i], "--ownstream")) { do_run = true; do_ownstream = true; }
         else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
         else if (!strcmp(argv[i], "--shared-icloud")) { do_run = do_shared = shared_icloud = true; }

@@ -1366,7 +1366,7 @@ was inside had made so far.
 refusal's words, the MSL byte for byte, every field of the reflection. What
 both answered is on record, and two arms of `m32run` read the same sets with
 the one translator (`core/host/m32run/glsl_diff.cpp`). A set is `ff` (the
-pair behind each of the 4096 fixed-function variant words), `glk` (GLKit's
+pair behind each of the 8192 fixed-function variant words), `glk` (GLKit's
 3625 programs) or a directory: `*.glslpair` files, as `IOS32_GLSL_CORPUS`
 writes a session's links and `m32run --ffshaders` the variants, and
 `*_vs.glsl` by `*_fs.glsl`. `--fuzz N` adds N mutants of each pair from a
@@ -1385,23 +1385,23 @@ carriage returns for line feeds, a byte that is no part of the language.
   `--kinds` the refusals met by their words; `--lines` prints a line a pair
   with all that was answered for it. It holds nothing.
 
-`tests/shaders/edge` is 164 pairs made to reach each thing the translator
-does and each of its refusals -- all but one, which nothing can reach -- with
-what was answered for each in `expected.tsv`, a row a pair, as both
-translators answered when the Rust was written from the C++ (the last fifteen,
+`tests/shaders/edge` is the pairs made to reach each thing the translator does
+and each of its refusals -- all but one, which nothing can reach -- with what
+was answered for each in `expected.tsv`, a row a pair, as both translators
+answered when the Rust was written from the C++ (the later ones,
 GL_EXT_shader_texture_lod's level and gradient forms, gl_LastFragData and its
-three refusals, dFdy's sign, gl_InstanceIDEXT and its refusal, and the matrix
-attributes, their places and the two refusals of what does not fit, as the one
-answered when they came; 021-builtins as it was answered once dFdy took its
-target's sign; and 002-bound-collision and 003-attribute-unread once Metal took
-what they came to); the suite holds
-`--glsl-say --lines` to that table, and the crate's own tests hold the Rust
-to it with overflow checks on. `tools/compat/glsl_corpus_scan.py` gathers the
-shader files of a corpus of archives into a directory those arms read, and
-with `--record` or `--hold` writes or holds a line an archive. The last times
-of the two, by the last binary that had both, on a busy host: 483 us a pair
-in C++ and 364 in Rust over the 4,940 pairs of the generated sets and
-`tests/shaders`, and 90 against 25 over the edge pairs and their mutants.
+three refusals, dFdy's sign, gl_InstanceIDEXT and its refusal, GL_FLAT's
+qualifier and its refusal, and the matrix attributes, their places and the two
+refusals of what does not fit, as the one answered when they came; 021-builtins
+as it was answered once dFdy took its target's sign; and 002-bound-collision
+and 003-attribute-unread once Metal took what they came to); the suite holds
+`--glsl-say --lines` to that table, and the crate's own tests hold the Rust to
+it with overflow checks on. `tools/compat/glsl_corpus_scan.py` gathers the
+shader files of a corpus of archives into a directory those arms read, and with
+`--record` or `--hold` writes or holds a line an archive. The last times of the
+two, by the last binary that had both, on a busy host: 483 us a pair in C++ and
+364 in Rust over the 4,940 pairs of the generated sets and `tests/shaders`, and
+90 against 25 over the edge pairs and their mutants.
 
 **Mach-O.** `rust/crates/ios32-macho` reads the binary an image is built
 from: the slice of a universal binary (armv7s, then armv7, then armv6, passing

@@ -444,6 +444,8 @@ pub(crate) struct Global {
     /// a float.
     pub(crate) array: Option<i32>,
     pub(crate) init: Option<Expr>,
+    /// For a varying, whether a primitive has one value of it, its first vertex's: `ios32_flat`.
+    pub(crate) flat: bool,
     /// For one element of a sampler array, which is a sampler of its own from the parser on, where
     /// it came from. See `flatten_sampler_arrays`.
     pub(crate) element: Option<SamplerElement>,
@@ -451,7 +453,7 @@ pub(crate) struct Global {
 
 impl Global {
     pub(crate) fn new(storage: Storage, ty: Type, name: Vec<u8>) -> Global {
-        Global { storage, ty, name, array: None, init: None, element: None }
+        Global { storage, ty, name, array: None, init: None, flat: false, element: None }
     }
 
     /// How many of its type it holds: one, where it is not an array.

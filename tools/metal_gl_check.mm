@@ -1525,6 +1525,7 @@ int main(int argc, char** argv) {
                 state(api, 16, "buffers", ^(FWGLSay said) { FWGLBuffers(api, said); });
             }
             state(1, 4, "environment", ^(FWGLSay said) { FWGLEnvironment(said); });
+            state(1, 32, "flat", ^(FWGLSay said) { FWGLFlat(said); });
         } else if (which == "quiet") {
             quiet();
         } else if (which == "mapping") {

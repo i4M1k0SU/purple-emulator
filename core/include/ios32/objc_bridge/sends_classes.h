@@ -880,7 +880,14 @@ public:
     // Whether an -addTarget: names an object that is inside its own -dealloc.
     bool weakTargetIsDying(uint32_t target_handle, void* control);
     // ...and dropped, for an object whose teardown has begun. See guestDealloc.
-    void forgetUninitialised(const void* obj) { uninitialised_.erase(obj); }
+    void forgetUninitialised(const void* obj) {
+        uninitialised_.erase(obj);
+        only_allocated_.erase(obj);
+    }
+    // Whether a controller's host half is this bridge's initialiser, the guest
+    // having sent none. UIKit asked such a controller for its orientation and
+    // turned its view for no answer; see only_allocated_.
+    bool onlyAllocated(const void* obj) const { return only_allocated_.count(obj) != 0; }
 private:
     // Guest class name -> the Class registered for it. Needed because a second
     // app whose classes are named like the first's registers under numbered
@@ -1260,6 +1267,14 @@ private:
     // mark left on a freed object is inert on whatever is made there next.
     std::unordered_set<const void*> uninitialised_;
     uint32_t host_inits_ = 0;
+    // Of those, the ones hostInitIfRaw has given the half they lacked, until
+    // the guest sends an initialiser after all. What UIKit does with a
+    // controller that was only allocated is not what it does with one that was
+    // initialised: on an iPhone 5 (tools/devprobe's fw.turned.raw.*) it asks
+    // the first once, whatever the answer, and turns neither its view nor the
+    // navigation controller it is the page of. A game that draws its landscape
+    // itself counts on that.
+    std::unordered_set<const void*> only_allocated_;
     // Objects inside their own -dealloc, by how many frames of the chain are
     // in it. See deallocating().
     std::unordered_map<const void*, uint32_t> deallocating_;

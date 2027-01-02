@@ -24,9 +24,9 @@
             };
             for (int units = 1; units <= 2; ++units) {
                 const std::string fs =
-                    ffFragmentSource(true, true, units, false, false, false, false, false);
+                    ffFragmentSource(true, true, units, false, false, false, false, false, false);
                 const std::string vs =
-                    ffVertexSource(units, true, 0, false, false, false, false, false);
+                    ffVertexSource(units, true, 0, false, false, false, false, false, false);
                 printf("  -- %d unit%s\n", units, units == 1 ? "" : "s");
                 row("the kinds are declared (1)", count(fs, "uniform int u_tex_base[2];\n"));
                 const GlslProgram p = glslTranslate(vs, fs, {{"a_position", 0},

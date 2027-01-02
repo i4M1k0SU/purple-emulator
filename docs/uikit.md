@@ -2023,6 +2023,24 @@ never says it is landscape, and nothing else tells it apart, the settle asks
 the root controller for both landscapes, once (`refusesBothLandscapes`), and
 two refusals give the app the upright screen too.
 
+Nor did UIKit turn the view of a controller that was only allocated. An app could
+leave out the initialiser, or write an `-init` that never reached UIKit's, and have
+a controller that worked. On the iPhone 5 such a controller, linked against 4.3, is
+asked for an orientation once, and whatever it says its view stays upright in the
+window: put in with `-addSubview:`, given to the window as its root, or as the page
+of a navigation controller, which is then not turned either (`fw.turned.raw.*`,
+beside `fw.turned.given.*`, whose controller is initialised). A game over such a
+controller drew its landscape a quarter round itself. Today's UIKit raises for one,
+so the bridge gives it the initialiser it lacks before it reaches UIKit
+(`hostInitIfRaw`), and remembers it (`only_allocated_`): when UIKit or this side
+asks it, the guest's method runs and its yes to anything but portrait is told as a
+no, which makes it a controller that refuses both landscapes, above. Its yes was
+taken, and three such games were drawn on their side. An initialiser the guest sends
+it later ends that. What is not followed: a navigation controller around such a
+page is laid out on the landscape screen where the plist starts the app there, and
+in an app linked since iOS 6 the view of such a root, left upright on the device,
+is turned with the window.
+
 A refusal of one landscape is not that. UIKit asked such a controller for
 LandscapeLeft and then for LandscapeRight, whatever the plist named and in
 whatever order, and turned its view and the bar to the first it accepted

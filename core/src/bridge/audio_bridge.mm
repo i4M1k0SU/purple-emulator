@@ -1378,6 +1378,9 @@ void queueBufferDone(void* user, AudioQueueRef, AudioQueueBufferRef buf) {
         giveBackInRender(*r, guest);
         return;
     }
+    // A queue being disposed of gives back every buffer it still holds, and
+    // its record let go of them before the dispose: see _AudioQueueDispose.
+    if (!q->host) return;
     // A completion for a buffer this queue does not know. Said because the
     // silence it makes is indistinguishable from a completion that never
     // arrived, and the two have nothing in common: one is a lost buffer and

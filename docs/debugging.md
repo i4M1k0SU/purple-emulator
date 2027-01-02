@@ -125,7 +125,7 @@ when unused:
   the file's name and the guest's bundle identifier. A pair over 1 MiB is left
   out and a process stops after 16384. `build/glslc` keeps its pair the same
   way (as `glslc`), `m32run --ffshaders <dir>` writes the pair of each of the
-  4096 fixed-function variant words in the same form (as `ff:<word>`, with
+  8192 fixed-function variant words in the same form (as `ff:<word>`, with
   the locations the bridge binds), and `m32run --glkshaders <dir> <word>...`
   writes GLKit's as `<word>_vs.glsl` and `_fs.glsl`. Nothing reads the
   directory back at run time: it is what the translator is checked against.

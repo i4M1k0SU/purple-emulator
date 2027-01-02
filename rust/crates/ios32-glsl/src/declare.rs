@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::Attribute;
-use crate::ast::{Passing, StructDef, dimension};
+use crate::ast::{Global, Passing, StructDef, dimension};
 use crate::emit::{Emitter, Found, Pass};
 use crate::flatten::check_spread;
 use crate::link::Linked;
@@ -136,10 +136,15 @@ pub(crate) fn varyings(linked: &Linked, out: &mut Vec<u8>) -> R<()> {
         // MSL will not have an array in the struct a vertex stage returns or a fragment stage takes
         // as [[stage_in]].
         let ty = structs.msl_type(&g.ty)?;
-        out.extend_from_slice(&cat!("    ", ty, " ", msl_safe(&g.name), dimension(g.array), ";\n"));
+        out.extend_from_slice(&cat!("    ", ty, " ", msl_safe(&g.name), dimension(g.array), interpolated(g), ";\n"));
     }
     out.extend_from_slice(b"};\n\n");
     Ok(())
+}
+
+/// How a varying crosses a primitive, where it is not by interpolation.
+fn interpolated(g: &Global) -> &'static str {
+    if g.flat { " [[flat]]" } else { "" }
 }
 
 /// What the vertex entry point returns and the fragment entry point is handed.
@@ -195,7 +200,7 @@ pub(crate) fn boundary(linked: &Linked, out: &mut Vec<u8>) -> R<Boundary> {
             let mut whole = cat!(structs.msl_type(&g.ty)?, "(");
             for c in 0..cols {
                 let m = cat!(nm, "_c", c);
-                out.extend_from_slice(&cat!("    ", col, " ", m, ";\n"));
+                out.extend_from_slice(&cat!("    ", col, " ", m, interpolated(g), ";\n"));
                 to_io.extend_from_slice(&cat!("    _io.", m, " = _out.", nm, "[", c, "];\n"));
                 whole.extend_from_slice(&cat!(if c != 0 { ", " } else { "" }, "_io.", m));
             }
@@ -205,12 +210,12 @@ pub(crate) fn boundary(linked: &Linked, out: &mut Vec<u8>) -> R<Boundary> {
             for i in 0..elements {
                 let m = cat!(nm, "_", i);
                 let el = cat!(nm, "[", i, "]");
-                out.extend_from_slice(&cat!("    ", structs.msl_type(&g.ty)?, " ", m, ";\n"));
+                out.extend_from_slice(&cat!("    ", structs.msl_type(&g.ty)?, " ", m, interpolated(g), ";\n"));
                 to_io.extend_from_slice(&cat!("    _io.", m, " = _out.", el, ";\n"));
                 from_io.extend_from_slice(&cat!("    _in.", el, " = _io.", m, ";\n"));
             }
         } else {
-            out.extend_from_slice(&cat!("    ", structs.msl_type(&g.ty)?, " ", nm, ";\n"));
+            out.extend_from_slice(&cat!("    ", structs.msl_type(&g.ty)?, " ", nm, interpolated(g), ";\n"));
             to_io.extend_from_slice(&cat!("    _io.", nm, " = _out.", nm, ";\n"));
             from_io.extend_from_slice(&cat!("    _in.", nm, " = _io.", nm, ";\n"));
         }

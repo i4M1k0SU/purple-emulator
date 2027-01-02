@@ -2487,9 +2487,9 @@ def check_a_linked_shader_pair_is_kept_when_asked() -> None:
         rows = [line.split("\t") for line in (ff / "index.tsv").read_text().splitlines()] \
             if (ff / "index.tsv").exists() else []
         made = {p.name[:32] for p in ff.glob("*.glslpair")} if ff.exists() else set()
-        check("m32run --ffshaders names a file for each of the 4096 words",
-              (r.returncode, [w for _, w in rows] == [f"ff:{i}" for i in range(4096)],
-               {h for h, _ in rows} == made, r.stdout.strip() == f"4096\t{len(made)}"),
+        check("m32run --ffshaders names a file for each of the 8192 words",
+              (r.returncode, [w for _, w in rows] == [f"ff:{i}" for i in range(8192)],
+               {h for h, _ in rows} == made, r.stdout.strip() == f"8192\t{len(made)}"),
               (0, True, True, True))
         by_word = {int(w[3:]): h for h, w in rows}
 
@@ -2536,6 +2536,7 @@ def check_a_linked_shader_pair_is_kept_when_asked() -> None:
             "const bool color_material = (variant & 256) != 0;",
             "const bool sprite0 = (variant & 512) != 0;",
             "const bool size_array = (variant & 1024) != 0;",
+            "const bool flat = (variant & 4096) != 0;",
             "const bool unit1_alone = (variant & 2048) != 0;",
             "ffFragmentSource(units > 0, per_vertex_color, units, alpha_test,\n")
     check("the arm reads a variant word as ffProgram reads it",
@@ -2546,7 +2547,7 @@ def check_a_linked_shader_pair_is_kept_when_asked() -> None:
           sorted((n, w) for w, n in binds), sorted(wrote))
     hdr = read_source("core/include/ios32/gles_bridge.h")
     check("...over as many words, with a palette of as many matrices",
-          ("constexpr int kFfVariantCount = 4096;" in hdr, "constexpr int kFfPaletteSize = 9;" in hdr,
+          ("constexpr int kFfVariantCount = 8192;" in hdr, "constexpr int kFfPaletteSize = 9;" in hdr,
            "static_assert(kVariants == kFfVariantCount && kPalette == kFfPaletteSize," in hdr,
            "skinned ? kFfPaletteSize : 0" in pair, "variant < kFfVariantCount" in sets),
           (True, True, True, True, True))
@@ -2826,11 +2827,11 @@ def check_the_shader_translator_answers_every_pair_there_is() -> None:
     `m32run --glsl-say` is the same pairs through the one translator, each
     answer counted and on request printed. The pairs are everything this
     repository has: tests/shaders, each vertex shader with each fragment
-    shader; tests/shaders/edge, 156 pairs made to reach each thing the
+    shader; tests/shaders/edge, pairs made to reach each thing the
     translator does and each of its refusals, with what was answered for
-    each kept beside them, a row a pair -- which is what both translators
-    answered when the Rust was written from the C++; every shader the checks
-    write out themselves; the pair behind each of the 4096 fixed-function
+    each kept beside them, a row a pair -- which, for those there were then, is
+    what both translators answered when the Rust was written from the C++; every shader the checks
+    write out themselves; the pair behind each of the 8192 fixed-function
     variant words, with the locations the bridge binds; and the 3625
     programs of the GLKit effect. And mutants of them, from a generator that
     is the same every run: a token gone, doubled, moved or swapped, a
@@ -2911,7 +2912,7 @@ def check_the_shader_translator_answers_every_pair_there_is() -> None:
             print(out[-3000:] + r.stderr[-2000:])
         check("the run ended, every pair and mutant answered", (r.returncode, r.stderr), (0, ""))
         check("every fixed-function variant word, and the pairs they come to",
-              field(out, r"(?m)^ff: ([^\n]+)", str), "4096 words, 1280 pairs, 1280 translate")
+              field(out, r"(?m)^ff: ([^\n]+)", str), "8192 words, 2240 pairs, 2240 translate")
         check("every program of the GLKit effect",
               field(out, r"(?m)^glk: ([^\n]+)", str), "3625 words, 3625 pairs, 3625 translate")
         vs_n, fs_n = len(vs_files), len(fs_files)
@@ -3125,20 +3126,20 @@ def check_the_glsl_translator_answers_as_on_record() -> None:
         return sum(int(l.split()[1]) for l in lines if l.startswith(prefix))
     vs_n, fs_n = len(list(SHADERS.glob("*_vs.glsl"))), len(list(SHADERS.glob("*_fs.glsl")))
     check("every pair --glsl-say reads of the three sets has its answer in a line",
-          (count("glsl/ff:"), count("glsl/glk:"), count("glsl/tests/shaders:")), (1280, 3625, vs_n * fs_n))
+          (count("glsl/ff:"), count("glsl/glk:"), count("glsl/tests/shaders:")), (2240, 3625, vs_n * fs_n))
     check("...and every mutant it makes of them and of the edge pairs",
           (count("glsl-fuzz/24/"), {len(l.split()) for l in lines}), (int(live[1]) if live else None, {4}))
     base = dict(os.environ)
     said = subprocess.run([str(M32RUN), "--glsl-frozen", "ff", str(record)], capture_output=True,
                           text=True, env=base).stdout.splitlines()[0]
-    check("the hold says how many it answered", said, "glsl-frozen ff: 1280 answers of 1280 pairs, 1280 translate")
+    check("the hold says how many it answered", said, "glsl-frozen ff: 2240 answers of 2240 pairs, 2240 translate")
     glsl_h = read_source("core/include/ios32/glsl_msl.h")
 
     def fields(struct_name: str) -> list[str]:
         body = glsl_h[glsl_h.index(f"struct {struct_name} {{"):]
         return re.findall(r"(\w+)(?: = [^;]+)?;", re.sub(r"//[^\n]*", "", body[:body.index("\n};")]))
     every = (["ok", "error", "msl", "attributes", "uniforms", "uniform_size", "sampler_count", "uses_discard",
-              "uses_point_coord", "unwritten_varyings"]
+              "uses_point_coord", "uses_flat", "unwritten_varyings"]
              + ["attribute." + f for f in fields("GlslAttribute")] + ["uniform." + f for f in fields("GlslUniform")])
     for args, prefix in ((["tests/shaders"], "glsl/tests/shaders:"),
                          (["--fuzz", "24", "tests/shaders/edge"], "glsl-fuzz/24/tests/shaders/edge:")):
@@ -4612,7 +4613,7 @@ def check_color_material_is_a_variant_bit() -> None:
           and "const bool color_material = (variant & 256) != 0;" in src, True)
     check("...the program is built from the key, not the live state",
           "skinned ? FixedFunction::kPalette : 0, clipped, fogged, lit,\n"
-          "                       color_material, size_array);" in src, True)
+          "                       color_material, size_array, flat);" in src, True)
     check("...and only a new context empties the table",
           "if (ctx != ff_.context) {" in src
           and "ff_.built_color_material" not in src, True)
@@ -5714,7 +5715,7 @@ def check_point_sprites_draw_as_sprites() -> None:
     check("...and the sprite and the size are variant bits of their own",
           ("(textured && sprite0 ? 512 : 0)" in bind,
            "(ff_.drawing_points && ff_.array_on[7] ? 1024 : 0)" in bind,
-           "static constexpr int kVariants = 4096;" in hdr), (True, True, True))
+           "static constexpr int kVariants = 8192;" in hdr), (True, True, True))
     check("both draw calls say whether they draw points",
           src.count("ff_.drawing_points = mode == GL_POINTS;"), 2)
     check("the draw-texture quad is not a point",
@@ -6947,7 +6948,7 @@ def check_a_draw_textured_by_unit_one_alone_is_textured() -> None:
           (True, True, True))
     hdr = read_source("core/include/ios32/gles_bridge.h")
     check("...and the table has room for the bit",
-          "static constexpr int kVariants = 4096;" in hdr, True)
+          "static constexpr int kVariants = 8192;" in hdr, True)
 
 
 @tier("local")
@@ -8644,7 +8645,9 @@ def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
     combiner's two dot products were drawn as a plain product. A game maps the
     buffer of its particles while it has none and nothing is in it: a null, and
     no error, there; the error raised here was taken for the next texture's,
-    and the page it was making was left half made.
+    and the page it was making was left half made. Games that draw with GL_FLAT
+    had each face shaded from corner to corner, where a phone gives it the
+    colour of its last vertex.
 
     The cases are tools/devprobe/cases/fw_gles_state.h, which a device runs as
     devprobe and this machine's GPU as build/metal_gl_check, through the
@@ -8663,7 +8666,7 @@ def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
                  for lines in (said, r.stdout.splitlines()))
     kinds = Counter(k.split(".")[0] for k in want)
     check("every case has its answer", (r.returncode, dict(kinds), sorted(set(want) ^ set(got))),
-          (0, {"enum": 72, "kept": 103, "names": 6, "environment": 65, "buffers": 32}, []))
+          (0, {"enum": 72, "kept": 103, "names": 6, "environment": 65, "buffers": 32, "flat": 43}, []))
     for kind, what in (("enum", "each call takes the values the phone took and refuses the rest with its error"),
                        ("kept", "each state set is told as the phone told it, as floats, integers and booleans"),
                        ("buffers", "a buffer is mapped, filled and unmapped as on the phone, one with nothing in it too")):
@@ -8674,6 +8677,16 @@ def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
         return max((abs(x - y) for x, y in zip(a, b)), default=255) if len(a) == len(b) else 255
     check("each texture environment makes the phone's pixel of a texture of each format, to two in 255",
           {k: (got.get(k), want[k]) for k in want if k.startswith("environment") and far(k) > 2}, {})
+
+    def alike(a: str, b: str) -> bool:
+        """Whether two lines of `flat` say the same vertices, and mixed colours to two in 255."""
+        x, y = (re.split(r"(\([^)]*\))", s) for s in (a, b))
+        return len(x) == len(y) and all(
+            p == q if i % 2 == 0 else all(abs(int(m) - int(n)) <= 2 for m, n in zip(p[1:-1].split(), q[1:-1].split()))
+            for i, (p, q) in enumerate(zip(x, y)))
+    check("with GL_FLAT a primitive of each kind is its last vertex's colour, lit or not, where GL_SMOOTH draws it",
+          {k: (got.get(k), want[k]) for k in want if k.startswith("flat") and not alike(got.get(k, ""), want[k])},
+          {})
     # Every name, and what stands apart by intent: a line is a pixel wide, two
     # texture units and nine matrices are drawn, a framebuffer has one sample,
     # nothing waits at a glWaitSync, and there are no clip distances. A matrix

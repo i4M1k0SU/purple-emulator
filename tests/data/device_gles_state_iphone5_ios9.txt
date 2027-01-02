@@ -5,7 +5,9 @@
 # it was set (kept), every name each of the three answers, with how many values
 # where that is not one and what they are before anything is set (names), the
 # pixel each of ES 1.1's texture environments makes of a texture of each format
-# (environment), and what mapping a buffer says of one of each kind (buffers).
+# (environment), what mapping a buffer says of one of each kind (buffers), and
+# which vertex's colour each primitive has with GL_FLAT and with GL_SMOOTH
+# (flat).
 # tests/checks/graphics.py holds build/metal_gl_check state to it.
 enum.ES1.blendFunc.source: takes 0 1 302 303 304 305 306 307 308; 500: 2 300 301 309 8001 8002 8003 8004 89e 9368 ffffffff
 enum.ES1.blendFunc.destination: takes 0 1 300 301 302 303 304 305 308; 500: 2 306 307 309 8001 8002 8003 8004 89e 9368 ffffffff
@@ -285,3 +287,46 @@ buffers.ES2.of-sixteen: is one 0, bound 1, made 0, size 10, usage 88e8, is mappe
 buffers.ES2.of-sixteen.access: to read no error 500, unmap 0 error 502, both no error 500, unmap 0 error 502, for 1 no error 500, unmap 0 error 502
 buffers.ES2.of-sixteen.renewed: map yes, given eight 502, size 10, is mapped 1, unmap 1, map yes, deleted 0, unmap 0 error 502
 buffers.ES2.of-sixteen.range: 0+16 for 2 yes 0, flushed 502, unmap 1; 4+4 for 2 yes 0, flushed 502, unmap 1; 4+16 for 2 no 501, flushed 502, unmap 0 error 502; -1+4 for 2 no 501, flushed 502, unmap 0 error 502; 0+-1 for 2 no 501, flushed 502, unmap 0 error 502; 0+16 for 0 no 502, flushed 502, unmap 0 error 502; 0+16 for 1 yes 0, flushed 502, unmap 1; 0+16 for 3 yes 0, flushed 502, unmap 1; 0+16 for 6 yes 0, flushed 502, unmap 1; 0+16 for 5 no 502, flushed 502, unmap 0 error 502; 0+16 for 12 yes 0, flushed 0, unmap 1; 0+16 for 11 no 502, flushed 502, unmap 0 error 502; 0+16 for 40 no 501, flushed 502, unmap 0 error 502; 0+16 for 42 no 501, flushed 502, unmap 0 error 502
+flat.colours.triangles.flat: 2 5
+flat.colours.triangles.flat.elements: 0 3
+flat.colours.triangles.smooth: (112 72 72) (183 183 143)
+flat.colours.strip.flat: 2 3 4 5
+flat.colours.strip.flat.elements: 0 1 2 3
+flat.colours.strip.smooth: (116 68 72) (124 195 60) (68 139 187) (195 131 183)
+flat.colours.fan.flat: 2 3 4 5
+flat.colours.fan.flat.elements: 0 2 2 0
+flat.colours.fan.smooth: (60 92 104) (159 116 96) (128 211 128) (151 104 195)
+flat.colours.lines.flat: 1 3 5
+flat.colours.lines.flat.elements: 0 2 4
+flat.colours.lines.smooth: (128 128 0) (128 128 128) (128 128 255)
+flat.colours.lineStrip.flat: 1 2 3
+flat.colours.lineStrip.flat.elements: 0 1 2
+flat.colours.lineStrip.smooth: (128 128 0) (0 128 128) (128 128 128)
+flat.colours.lineLoop.flat: 1 2 3 0
+flat.colours.lineLoop.flat.elements: 0 1 2 3
+flat.colours.lineLoop.smooth: (128 128 0) (0 128 128) (128 128 128) (255 127 0)
+flat.lit.triangles.flat: 2 5
+flat.lit.triangles.flat.elements: 0 3
+flat.lit.triangles.smooth: (74 74 74) (194 194 194)
+flat.lit.strip.flat: 2 3 4 5
+flat.lit.strip.flat.elements: 0 1 2 3
+flat.lit.strip.smooth: (73 73 73) (128 128 128) (153 153 153) (208 208 208)
+flat.lit.fan.flat: 2 3 4 5
+flat.lit.fan.flat.elements: 0 2 2 0
+flat.lit.fan.smooth: (87 87 87) (124 124 124) 3 (177 177 177)
+flat.lit.lines.flat: 1 3 5
+flat.lit.lines.flat.elements: 0 2 4
+flat.lit.lines.smooth: (60 60 60) (140 140 140) (220 220 220)
+flat.lit.lineStrip.flat: 1 2 3
+flat.lit.lineStrip.flat.elements: 0 1 2
+flat.lit.lineStrip.smooth: (60 60 60) (100 100 100) (140 140 140)
+flat.lit.lineLoop.flat: 1 2 3 0
+flat.lit.lineLoop.flat.elements: 0 1 2 3
+flat.lit.lineLoop.smooth: (60 60 60) (100 100 100) (140 140 140) (100 100 100)
+flat.covers.triangles: the same, the same
+flat.covers.strip: the same, none
+flat.covers.fan: the same, the same
+flat.covers.lines: the same, the same
+flat.covers.lineStrip: the same, the same
+flat.covers.lineLoop: the same, the same
+flat.textured.strip.flat: 2 (0 0 0), 3 (0 0 0)

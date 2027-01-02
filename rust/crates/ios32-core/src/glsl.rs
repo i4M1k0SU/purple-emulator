@@ -67,6 +67,7 @@ pub struct Ios32GlslProgram {
     pub sampler_count: i32,
     pub uses_discard: bool,
     pub uses_point_coord: bool,
+    pub uses_flat: bool,
     pub unwritten_varyings: *const Ios32GlslBytes,
     pub unwritten_varying_count: usize,
 }
@@ -186,6 +187,7 @@ fn owned(program: Program) -> Box<Owned> {
         sampler_count: reflection.sampler_count,
         uses_discard: reflection.uses_discard,
         uses_point_coord: reflection.uses_point_coord,
+        uses_flat: reflection.uses_flat,
         unwritten_varyings: array_of(&unwritten_varyings),
         unwritten_varying_count: unwritten_varyings.len(),
     };

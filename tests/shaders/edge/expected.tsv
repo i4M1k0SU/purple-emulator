@@ -199,3 +199,5 @@
 198-sampler-array-at-a-changing-index	refused: fragment shader: the sampler array 's' is indexed by something that changes a variable (line 4) | A[] U[] size=0 samplers=0 discard=0 pointcoord=0 unwritten=[]
 199-sampler-array-too-long-for-a-running-index	refused: fragment shader: the sampler array 's' is indexed by something other than a constant expression (line 4); an element of a sampler array is chosen when the shader is translated, so only a literal or a const int can pick it | A[] U[] size=0 samplers=0 discard=0 pointcoord=0 unwritten=[]
 200-sampler-array-as-a-parameter	refused: function 'f' takes an array of samplers, 'x' | A[a_pos:0:4:read,a_uv:1:2:read] U[s:0:0:1:2/0:as:0:0] size=0 samplers=2 discard=0 pointcoord=0 unwritten=[]
+201-flat-varying	ok msl=1412f5520eb314a4/11798 A[a_pos:0:4:read,a_color:1:4:read] U[] size=0 samplers=0 discard=0 pointcoord=0 flat unwritten=[]
+202-flat-attribute	refused: ios32_flat is a varying's | A[] U[] size=0 samplers=0 discard=0 pointcoord=0 unwritten=[]

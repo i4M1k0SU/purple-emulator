@@ -1901,6 +1901,21 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         b->cg().flushLayerBytes(layer, ctx);
     }
 #endif
+    // A controller the guest only allocated: UIKit asks it, and turns its view
+    // for no answer. The framework and this side's own askers are told no for
+    // any way but upright, as they are by a controller that refuses. The
+    // guest's own sends do not come through here. See only_allocated_.
+    if (!t->block && !t->function && words.size() > 2 && words[2] != 1 /* portrait */ &&
+        (raw & 0xff) && t->selector == "shouldAutorotateToInterfaceOrientation:" &&
+        b->onlyAllocated((const void*)self_obj)) {
+        raw = 0;
+        static uint32_t said = 0;
+        if (++said <= 4) {
+            NSLog(@"ios32: %s accepts orientation %u and was never initialised, and UIKit "
+                  @"turned no such controller: the answer is no",
+                  object_getClassName(self_obj), words[2]);
+        }
+    }
     // The same budget as the line that opened this call, so a return never
     // appears without its call or a call without its return.
     if (say) {

@@ -16,11 +16,12 @@ static void ffVariantPair(int variant, std::string* vs, std::string* fs,
     const bool color_material = (variant & 256) != 0;
     const bool sprite0 = (variant & 512) != 0;
     const bool size_array = (variant & 1024) != 0;
+    const bool flat = (variant & 4096) != 0;
     *vs = ffVertexSource(units, per_vertex_color,
                          skinned ? kFfPaletteSize : 0, clipped, fogged, lit,
-                         color_material, size_array);
+                         color_material, size_array, flat);
     *fs = ffFragmentSource(units > 0, per_vertex_color, units, alpha_test,
-                           clipped, fogged, lit, sprite0);
+                           clipped, fogged, lit, sprite0, flat);
     const bool unit1_alone = (variant & 2048) != 0;
     bound->clear();
     (*bound)["a_position"] = 0;

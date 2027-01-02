@@ -73,6 +73,7 @@ GlslProgram glslTranslate(const std::string& vertex_src, const std::string& frag
     prog.sampler_count = r->sampler_count;
     prog.uses_discard = r->uses_discard;
     prog.uses_point_coord = r->uses_point_coord;
+    prog.uses_flat = r->uses_flat;
     prog.unwritten_varyings.reserve(r->unwritten_varying_count);
     for (size_t i = 0; i < r->unwritten_varying_count; ++i)
         prog.unwritten_varyings.push_back(text(r->unwritten_varyings[i]));

@@ -571,10 +571,10 @@
         glVertexAttribPointer(7, 1, type, GL_FALSE, stride, addr);
         return true;
     }
-    // Smooth is the default and what every generated variant does: the colour
-    // is a varying and the rasteriser interpolates it. GL_FLAT would need a
-    // `flat` qualifier, which the ES 2.0 shading language does not have, so it
-    // is said out loud rather than pretended.
+    // Smooth is the default: the colour is a varying and the rasteriser
+    // interpolates it. GL_FLAT's is one a primitive, which is a variant of its
+    // own on Metal (ffBind) and nothing the ES 2.0 of the other backend can
+    // say, so there it is said out loud rather than pretended.
     //
     // Not returning from here ends the app: a guest sets the shade model once,
     // in the first frame, before it has drawn anything, and with no answer it
@@ -733,8 +733,8 @@
         }
         ffBegin();
         ff_.shade_model = static_cast<int>(model);
-        if (model == kFlat) once("GL_FLAT is drawn smooth: ES 2.0 has no flat "
-                                 "interpolation to give it");
+        if (model == kFlat && !metalGlActive()) once("GL_FLAT is drawn smooth: the driver's ES 2.0 has no flat "
+                                                     "interpolation to give it");
         return true;
     }
     // Which palette matrix the transform calls that follow will land on. The

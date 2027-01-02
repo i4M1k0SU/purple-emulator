@@ -68,6 +68,16 @@ impl Parser {
                 self.next();
             }
 
+            // The fixed function's own word, for GL_FLAT: GLSL ES 1.00 has none, and `flat` is
+            // reserved in it.
+            let flat = self.at(b"ios32_flat");
+            if flat {
+                self.next();
+                if !self.at(b"varying") {
+                    return fail(cat!("ios32_flat is a varying's"));
+                }
+            }
+
             let mut st = Storage::Plain;
             if self.at(b"attribute") {
                 self.next();
@@ -147,6 +157,7 @@ impl Parser {
             // One or more variable declarators sharing a type.
             loop {
                 let mut g = Global::new(st, ty.clone(), name.clone());
+                g.flat = flat;
                 g.array = self.brackets()?;
                 if self.at(b"=") {
                     self.next();

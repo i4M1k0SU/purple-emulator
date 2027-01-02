@@ -84,14 +84,14 @@ bool es1PointerName(unsigned pname);
 // environment. Functions of their arguments alone; see
 // core/src/bridge/gles_bridge/ff_shaders.mm and m32run --ffshader.
 std::string ffVertexSource(int units, bool per_vertex_color, int palette, bool clipped,
-                           bool fogged, bool lit, bool color_material, bool size_array);
+                           bool fogged, bool lit, bool color_material, bool size_array, bool flat);
 std::string ffFragmentSource(bool textured, bool per_vertex_color, int units, bool alpha_test,
-                             bool clipped, bool fogged, bool lit, bool sprite0);
+                             bool clipped, bool fogged, bool lit, bool sprite0, bool flat);
 int ffTextureBaseClass(unsigned base_format);
 // How many variant words there are and how many matrices a skinned variant's
 // palette has, for whoever writes every variant out (m32run --ffshaders).
 // GlesBridge::FixedFunction has the same two numbers and is held to these.
-constexpr int kFfVariantCount = 4096;
+constexpr int kFfVariantCount = 8192;
 constexpr int kFfPaletteSize = 9;
 
 class GlesBridge {
@@ -245,8 +245,9 @@ private:
         // now needs three bits of the variant rather than two, and every flag
         // above it moved up one.
         // Quadrupled for the point sprite (512: unit zero samples at the
-        // point's own coordinate) and the point size array (1024).
-        static constexpr int kVariants = 4096;
+        // point's own coordinate) and the point size array (1024), doubled for
+        // unit one alone (2048) and for GL_FLAT (4096).
+        static constexpr int kVariants = 8192;
         static_assert(kVariants == kFfVariantCount && kPalette == kFfPaletteSize,
                       "the numbers m32run --ffshaders writes the variants by");
         // ES 1.1's eight lights, which is the minimum the specification
@@ -304,11 +305,10 @@ private:
         // which Metal has no logic ops to apply: kept and said.
         float texcoord[kTexUnits][4] = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
         int logic_op = 0x1503;  // GL_COPY
-        // Said by the guest, read back by it, and nothing here is drawn by
-        // them: GL_FLAT has no name in ES 2.0's shading language, and a hint
-        // is advice. The hints are perspective correction's, point's, line's
-        // and fog's, and the switches are ffUndrawn's.
         int shade_model = 0x1D01;  // GL_SMOOTH
+        // Said by the guest, read back by it, and nothing here is drawn by
+        // them: a hint is advice. The hints are perspective correction's,
+        // point's, line's and fog's, and the switches are ffUndrawn's.
         int hint[4] = {0x1100, 0x1100, 0x1100, 0x1100};  // GL_DONT_CARE
         bool light_two_side = false;
         bool point_smooth = false, line_smooth = false, logic_op_on = false;
@@ -544,7 +544,7 @@ private:
     };
     FixedFunction ff_;
     // ff_ back to a fresh context's state, made where it lies. Not
-    // `ff_ = FixedFunction{}`: that builds the two hundred kilobytes on the
+    // `ff_ = FixedFunction{}`: that builds the four hundred kilobytes on the
     // caller's stack first, and the caller can be a guest thread, whose host
     // stack is half a megabyte with the interpreter's frames already on it.
     // A guest that made its context current on such a thread, deep in a

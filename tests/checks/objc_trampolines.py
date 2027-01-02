@@ -307,7 +307,7 @@ def check_nearest_host_class_is_above_the_guest() -> None:
     check("a guest class further up forgets the host class found below it",
           "found = nullptr;" in body and "else if (!found) found = c;" in body, True)
     i = src.index("void ObjCBridge::hostInitIfRaw(")
-    body = src[i:i + 1200]
+    body = src[i:src.index("\n}\n", i)]
     check("...and hostInitIfRaw walks the same way",
           "host = nullptr;" in body and "else if (!host) host = c;" in body, True)
 

@@ -74,6 +74,7 @@ typedef struct Ios32GlslProgram {
     int32_t sampler_count;
     bool uses_discard;
     bool uses_point_coord;
+    bool uses_flat;
     const Ios32GlslBytes* unwritten_varyings;
     size_t unwritten_varying_count;
 } Ios32GlslProgram;
